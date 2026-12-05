@@ -330,3 +330,13 @@ input, select, textarea { color: var(--text); }
   .asi-split-fields { grid-template-columns: 1fr; }
   .asi-editor-actions { align-items: flex-start; flex-direction: column; }
 }
+
+
+.legacy-table-stack { display: grid; gap: 8px; margin-top: 10px; }
+.legacy-table { overflow: hidden; border: 1px solid #39444e; border-radius: 5px; background: #161d25; }
+.legacy-table-title { color: #d7bd87; padding: 7px 9px; background: #222a33; border-bottom: 1px solid #39444e; font: 9px var(--mono); letter-spacing: .4px; }
+.legacy-table table { width: 100%; border-collapse: collapse; font-size: 9px; }
+.legacy-table th, .legacy-table td { padding: 7px 9px; text-align: left; border-bottom: 1px solid #2d3741; }
+.legacy-table th { color: #d9c69f; background: rgba(214,173,103,.055); font-weight: 600; }
+.legacy-table td { color: #b2bdc3; }
+.legacy-table tr:last-child td { border-bottom: 0; }
