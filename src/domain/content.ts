@@ -66,6 +66,13 @@ export interface RaceTrait {
   [key: string]: unknown;
 }
 
+export interface AbilityScoreChoice {
+  count: number;
+  amount: number;
+  flexible?: string;
+  [key: string]: unknown;
+}
+
 export interface RaceDefinition {
   id: string;
   name: string;
@@ -74,7 +81,7 @@ export interface RaceDefinition {
   description: string;
   traits: RaceTrait[];
   asi: Partial<Record<Ability, number>>;
-  asiChoice: unknown;
+  asiChoice: AbilityScoreChoice | null;
   size: Size;
   speed: number;
   languages: {
