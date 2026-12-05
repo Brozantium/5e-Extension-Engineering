@@ -276,6 +276,8 @@ function App() {
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState(false);
+  const [raceEditorOpen, setRaceEditorOpen] = useState(false);
+  const [homebrewCategory, setHomebrewCategory] = useState("Races");
   const [owlbear, setOwlbear] = useState<OwlbearStatus>({ available: false, ready: false });
   const importInput = useRef<HTMLInputElement>(null);
 
@@ -300,14 +302,18 @@ function App() {
     setDraft(createBlankRace());
     setEditing(false);
     setNotice("");
+    setHomebrewCategory("Races");
     setPage("homebrew");
+    setRaceEditorOpen(true);
   }
 
   function editRace(race: RaceDefinition) {
     setDraft(structuredClone(race));
     setEditing(true);
     setNotice("");
+    setHomebrewCategory("Races");
     setPage("homebrew");
+    setRaceEditorOpen(true);
   }
 
   function saveDraft() {
@@ -334,7 +340,8 @@ function App() {
     setSelectedRaceId(saved.id);
     setSelections({});
     setNotice(`Saved ${saved.name} to this browser's library.`);
-    setPage("library");
+    setPage("homebrew");
+    setRaceEditorOpen(false);
   }
 
   function updateDraft<K extends keyof RaceDefinition>(key: K, value: RaceDefinition[K]) {
@@ -471,55 +478,24 @@ function App() {
     }
   }
 
-  const nav = (
-    <aside className="sidebar">
-      <div className="brand-lockup">
-        <div className="brand-mark">5E</div>
-        <div>
-          <strong>ENGINEERING</strong>
-          <span>CHARACTER SYSTEMS</span>
-        </div>
-      </div>
-      <div className="workspace-label">WORKSPACE</div>
-      <nav className="main-nav" aria-label="Main navigation">
-        <button className={page === "builder" ? "nav-item active" : "nav-item"} onClick={() => setPage("builder")}>
-          <span className="nav-icon">◈</span>
-          <span><strong>Character Builder</strong><small>Build & validate</small></span>
-        </button>
-        <button className={page === "homebrew" ? "nav-item active" : "nav-item"} onClick={startNewRace}>
-          <span className="nav-icon">✧</span>
-          <span><strong>Homebrew Maker</strong><small>Create race content</small></span>
-        </button>
-        <button className={page === "library" ? "nav-item active" : "nav-item"} onClick={() => setPage("library")}>
-          <span className="nav-icon">▤</span>
-          <span><strong>Content Library</strong><small>{races.length} race records</small></span>
-        </button>
-      </nav>
-      <div className="sidebar-spacer" />
-      <div className="sidebar-bottom">
-        <div className="runtime-card">
-          <span className={owlbear.ready ? "runtime-dot online" : "runtime-dot"} />
-          <div>
-            <strong>{owlbear.ready ? "Owlbear connected" : owlbear.available ? "Connecting to Owlbear" : "Browser workspace"}</strong>
-            <small>{owlbear.ready ? "SDK ready" : "Local editing enabled"}</small>
-          </div>
-        </div>
-        <div className="sidebar-version">BUILD 0.1.0 · D&D 5E</div>
-      </div>
-    </aside>
-  );
-
   return (
     <div className="app-shell">
-      {nav}
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">WORKSPACE <span>/</span> {page === "builder" ? "CHARACTER BUILDER" : page === "homebrew" ? "HOMEBREW MAKER" : "CONTENT LIBRARY"}</div>
+          <div className="app-brand">
+            <span className="brand-mark">5E</span>
+            <span><strong>Homebrew</strong><small>CHARACTER SYSTEMS</small></span>
+          </div>
+          <nav className="app-primary-nav" aria-label="Workspace">
+            <button className={page === "builder" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("builder")}>Builder</button>
+            <button className={page === "homebrew" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => { setPage("homebrew"); setHomebrewCategory("Races"); }}>Homebrew</button>
+            <button className={page === "library" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("library")}>Library</button>
+          </nav>
           <div className="topbar-actions">
-            <span className="sync-status"><i /> Local data saved in browser</span>
+            <span className="sync-status"><i /> Saved on this device</span>
             <select aria-label="Rules edition" value={edition} onChange={(event) => setEdition(event.target.value as Edition)}>
-              <option value="2014">5e · 2014 Rules</option>
-              <option value="2024">5e · 2024 Rules</option>
+              <option value="2014">2014</option>
+              <option value="2024">2024</option>
             </select>
           </div>
         </header>
