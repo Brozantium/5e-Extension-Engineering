@@ -8,7 +8,17 @@
     "title": "5E Engineering",
     "icon": "/icon.svg",
     "popover": "/",
-    "width": 1120,
-    "height": 820
-  }
+    "width": 400,
+    "height": 720
+  },
+  "permissions": [
+    {
+      "name": "clipboard-read",
+      "reason": "Paste homebrew JSON into the local content library."
+    },
+    {
+      "name": "clipboard-write",
+      "reason": "Copy homebrew JSON from the local content library."
+    }
+  ]
 }
