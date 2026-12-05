@@ -18,8 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
+      - name: Checkout SHA-256 repository
+        uses: actions/checkout@v7
         with:
           ref: main
       - name: Setup Node
