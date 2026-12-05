@@ -500,3 +500,21 @@ input, select, textarea { color: var(--ink); }
   .race-modal-scroll .form-grid.three .field:last-child { grid-column: auto; }
   .derived-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
+
+.effect-add-select {
+  max-inline-size: 11rem;
+  min-inline-size: 0;
+  border: .06rem solid #aa8b59;
+  border-radius: .1rem;
+  padding: .38rem .45rem;
+  color: #503a1d;
+  background: #f2e6cd;
+  font-size: .58rem;
+}
+.race-modal-scroll .effect-editor-row { flex-wrap: wrap; }
+.race-modal-scroll .effect-editor-row > select:first-child { flex: 1 1 42%; }
+.race-modal-scroll .effect-editor-row > input { flex: 1 1 24%; inline-size: 3rem; }
+.race-modal-scroll .effect-editor-row > select:not(:first-child) { flex: 1 1 26%; min-inline-size: 0; }
+@media (max-width: 42rem) {
+  .effect-add-select { max-inline-size: 8rem; font-size: .54rem; }
+}
