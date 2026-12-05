@@ -13,7 +13,9 @@ export function subscribeOwlbear(
 
   if (!available) return () => undefined;
 
-  return OBR.onReady(() => {
+  // The installed SDK type currently exposes onReady as void.
+  OBR.onReady(() => {
     onStatus({ available: true, ready: true });
   });
+  return () => undefined;
 }
