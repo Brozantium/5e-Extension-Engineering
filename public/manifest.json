@@ -1,0 +1,14 @@
+{
+  "name": "5E Engineering",
+  "version": "0.1.0",
+  "manifest_version": 1,
+  "description": "D&D 5e character builder and homebrew rules workbench.",
+  "author": "Brozantium",
+  "action": {
+    "title": "5E Engineering",
+    "icon": "/icon.svg",
+    "popover": "/",
+    "width": 1120,
+    "height": 820
+  }
+}
