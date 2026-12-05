@@ -1,0 +1,782 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
+import {
+  ABILITIES,
+  createBlankRace,
+  createId,
+  slugify,
+  type Ability,
+  type ChoiceGroup,
+  type ChoiceOption,
+  type ChoiceSelections,
+  type Edition,
+  type RaceDefinition,
+  type RaceTrait,
+  type SavedCharacter,
+} from "./domain/content";
+import {
+  choiceKey,
+  collectChoiceEffects,
+  validateChoiceGroups,
+} from "./engine/choices";
+import { deriveRaceStats } from "./engine/effects";
+import {
+  importRaceData,
+  loadCharacters,
+  loadRaces,
+  makeRaceId,
+  saveCharacters,
+  saveRaces,
+  upsertRace,
+} from "./storage/local-library";
+import { subscribeOwlbear, type OwlbearStatus } from "./integrations/owlbear";
+
+type Page = "builder" | "homebrew" | "library";
+
+const abilityLabels: Record<Ability, string> = {
+  str: "Strength",
+  dex: "Dexterity",
+  con: "Constitution",
+  int: "Intelligence",
+  wis: "Wisdom",
+  cha: "Charisma",
+};
+
+function traitPath(trait: RaceTrait, index: number): string {
+  const legacyId = typeof trait.id === "string" ? trait.id : "";
+  return legacyId || `trait-${index}-${slugify(trait.name) || "feature"}`;
+}
+
+function allRaceEffects(race: RaceDefinition, selections: ChoiceSelections) {
+  return [
+    ...(race.effects ?? []),
+    ...race.traits.flatMap((trait, index) => [
+      ...(trait.effects ?? []),
+      ...collectChoiceEffects(
+        trait.choiceGroups ?? [],
+        selections,
+        [traitPath(trait, index)],
+      ),
+    ]),
+  ];
+}
+
+function allChoiceErrors(race: RaceDefinition, selections: ChoiceSelections) {
+  return race.traits.flatMap((trait, index) =>
+    validateChoiceGroups(
+      trait.choiceGroups ?? [],
+      selections,
+      [traitPath(trait, index)],
+    ),
+  );
+}
+
+function downloadJson(filename: string, data: unknown) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function createOption(label: string): ChoiceOption {
+  return { id: createId("option"), label, description: "", effects: [] };
+}
+
+function ChoiceGroupField({
+  group,
+  path,
+  selections,
+  onChange,
+}: {
+  group: ChoiceGroup;
+  path: string[];
+  selections: ChoiceSelections;
+  onChange: (key: string, selected: string[]) => void;
+}) {
+  const key = choiceKey(path, group.id);
+  const selected = selections[key] ?? [];
+  const multiple = group.selection.type === "multiple";
+
+  const toggle = (optionId: string, checked: boolean) => {
+    const next = multiple
+      ? checked
+        ? [...selected, optionId]
+        : selected.filter((id) => id !== optionId)
+      : checked
+        ? [optionId]
+        : [];
+    onChange(key, next);
+  };
+
+  return (
+    <section className="choice-group">
+      <div className="choice-group-heading">
+        <div>
+          <span className="eyebrow">CHOICE</span>
+          <h4>{group.label}</h4>
+        </div>
+        <span className="choice-rule">
+          {group.selection.min === group.selection.max
+            ? `Choose ${group.selection.min}`
+            : `${group.selection.min}–${group.selection.max} choices`}
+        </span>
+      </div>
+      <div className="choice-options">
+        {group.options.map((option) => {
+          const checked = selected.includes(option.id);
+          return (
+            <div className={`choice-option ${checked ? "is-selected" : ""}`} key={option.id}>
+              <label className="choice-option-label">
+                <input
+                  type={multiple ? "checkbox" : "radio"}
+                  name={key}
+                  checked={checked}
+                  onChange={(event) => toggle(option.id, event.target.checked)}
+                />
+                <span className="choice-mark" />
+                <span className="choice-copy">
+                  <strong>{option.label}</strong>
+                  {option.description && <small>{option.description}</small>}
+                </span>
+                {option.effects?.length ? <span className="effect-tag">+{option.effects.length} effect</span> : null}
+              </label>
+              {checked && option.choiceGroups?.map((nested) => (
+                <div className="nested-choice" key={nested.id}>
+                  <ChoiceGroupField
+                    group={nested}
+                    path={[...path, group.id, option.id]}
+                    selections={selections}
+                    onChange={onChange}
+                  />
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function App() {
+  const [page, setPage] = useState<Page>("builder");
+  const [races, setRaces] = useState<RaceDefinition[]>(() => loadRaces());
+  const [characters, setCharacters] = useState<SavedCharacter[]>(() => loadCharacters());
+  const [selectedRaceId, setSelectedRaceId] = useState("");
+  const [draft, setDraft] = useState<RaceDefinition>(() => createBlankRace());
+  const [edition, setEdition] = useState<Edition>("2014");
+  const [characterName, setCharacterName] = useState("New Adventurer");
+  const [selections, setSelections] = useState<ChoiceSelections>({});
+  const [search, setSearch] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [owlbear, setOwlbear] = useState<OwlbearStatus>({ available: false, ready: false });
+  const importInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => saveRaces(races), [races]);
+  useEffect(() => saveCharacters(characters), [characters]);
+  useEffect(() => subscribeOwlbear(setOwlbear), []);
+
+  const selectedRace = races.find((race) => race.id === selectedRaceId) ?? null;
+  const filteredRaces = useMemo(
+    () => races.filter((race) => race.name.toLowerCase().includes(search.toLowerCase())),
+    [races, search],
+  );
+  const choiceErrors = selectedRace ? allChoiceErrors(selectedRace, selections) : [];
+  const derived = useMemo(
+    () => selectedRace
+      ? deriveRaceStats(selectedRace, allRaceEffects(selectedRace, selections))
+      : null,
+    [selectedRace, selections],
+  );
+
+  function startNewRace() {
+    setDraft(createBlankRace());
+    setEditing(false);
+    setNotice("");
+    setPage("homebrew");
+  }
+
+  function editRace(race: RaceDefinition) {
+    setDraft(structuredClone(race));
+    setEditing(true);
+    setNotice("");
+    setPage("homebrew");
+  }
+
+  function saveDraft() {
+    if (!draft.name.trim()) {
+      setNotice("Race name is required before saving.");
+      return;
+    }
+    const source = draft.source.trim() || "Homebrew";
+    const saved: RaceDefinition = {
+      ...draft,
+      id: draft.id || makeRaceId(draft.name),
+      name: draft.name.trim(),
+      source,
+      sources: Array.from(new Set([...(draft.sources ?? []), source])),
+      traits: draft.traits.filter((trait) => trait.name.trim()),
+      languages: {
+        ...draft.languages,
+        fixed: draft.languages.fixed.filter((language) => language.trim()),
+        choose: Math.max(0, Number(draft.languages.choose) || 0),
+      },
+      effects: draft.effects ?? [],
+    };
+    setRaces((current) => upsertRace(current, saved));
+    setSelectedRaceId(saved.id);
+    setSelections({});
+    setNotice(`Saved ${saved.name} to this browser's library.`);
+    setPage("library");
+  }
+
+  function updateDraft<K extends keyof RaceDefinition>(key: K, value: RaceDefinition[K]) {
+    setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateTrait(index: number, patch: Partial<RaceTrait>) {
+    setDraft((current) => ({
+      ...current,
+      traits: current.traits.map((trait, traitIndex) =>
+        traitIndex === index ? { ...trait, ...patch } : trait,
+      ),
+    }));
+  }
+
+  function addTrait() {
+    setDraft((current) => ({
+      ...current,
+      traits: [...current.traits, { name: "", text: "", choiceGroups: [], effects: [] }],
+    }));
+  }
+
+  function removeTrait(index: number) {
+    setDraft((current) => ({
+      ...current,
+      traits: current.traits.filter((_, traitIndex) => traitIndex !== index),
+    }));
+  }
+
+  function addChoiceGroup(traitIndex: number) {
+    const group: ChoiceGroup = {
+      id: createId("choice"),
+      label: "Choose a feature",
+      selection: { type: "single", min: 1, max: 1 },
+      options: [createOption("Option A"), createOption("Option B")],
+    };
+    const trait = draft.traits[traitIndex];
+    updateTrait(traitIndex, { choiceGroups: [...(trait.choiceGroups ?? []), group] });
+  }
+
+  function updateChoiceGroup(traitIndex: number, groupIndex: number, patch: Partial<ChoiceGroup>) {
+    const trait = draft.traits[traitIndex];
+    const groups = [...(trait.choiceGroups ?? [])];
+    groups[groupIndex] = { ...groups[groupIndex], ...patch };
+    updateTrait(traitIndex, { choiceGroups: groups });
+  }
+
+  function addChoiceOption(traitIndex: number, groupIndex: number) {
+    const trait = draft.traits[traitIndex];
+    const groups = [...(trait.choiceGroups ?? [])];
+    const group = groups[groupIndex];
+    groups[groupIndex] = { ...group, options: [...group.options, createOption(`Option ${group.options.length + 1}`)] };
+    updateTrait(traitIndex, { choiceGroups: groups });
+  }
+
+  function updateChoiceOption(
+    traitIndex: number,
+    groupIndex: number,
+    optionIndex: number,
+    patch: Partial<ChoiceOption>,
+  ) {
+    const trait = draft.traits[traitIndex];
+    const groups = [...(trait.choiceGroups ?? [])];
+    const group = groups[groupIndex];
+    const options = [...group.options];
+    options[optionIndex] = { ...options[optionIndex], ...patch };
+    groups[groupIndex] = { ...group, options };
+    updateTrait(traitIndex, { choiceGroups: groups });
+  }
+
+  function removeChoiceGroup(traitIndex: number, groupIndex: number) {
+    const trait = draft.traits[traitIndex];
+    updateTrait(traitIndex, {
+      choiceGroups: (trait.choiceGroups ?? []).filter((_, index) => index !== groupIndex),
+    });
+  }
+
+  function addRaceAbilityEffect() {
+    updateDraft("effects", [
+      ...(draft.effects ?? []),
+      { id: createId("effect"), type: "ability", target: "str", amount: 1 },
+    ]);
+  }
+
+  function updateRaceAbilityEffect(effectId: string, patch: { target?: string; amount?: number }) {
+    updateDraft("effects", (draft.effects ?? []).map((effect) =>
+      effect.id === effectId ? { ...effect, ...patch } : effect,
+    ));
+  }
+
+  function removeRaceEffect(effectId: string) {
+    updateDraft("effects", (draft.effects ?? []).filter((effect) => effect.id !== effectId));
+  }
+
+  function handleChoiceChange(key: string, selected: string[]) {
+    setSelections((current) => ({ ...current, [key]: selected }));
+  }
+
+  function saveCharacter() {
+    if (!selectedRace || choiceErrors.length) return;
+    const saved: SavedCharacter = {
+      id: createId("character"),
+      name: characterName.trim() || "Unnamed Adventurer",
+      edition,
+      raceId: selectedRace.id,
+      selections,
+      createdAt: new Date().toISOString(),
+    };
+    setCharacters((current) => [saved, ...current]);
+    setNotice(`Saved character build: ${saved.name}.`);
+  }
+
+  async function handleImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const result = importRaceData(parsed);
+      if (!result.races.length) {
+        setNotice(result.message ?? "No race records could be imported.");
+        return;
+      }
+      setRaces((current) => result.races.reduce(upsertRace, current));
+      setSelectedRaceId(result.races[0]?.id ?? "");
+      setSelections({});
+      setNotice(
+        `Imported ${result.races.length} race record(s). ${result.rejected} invalid record(s) skipped.`,
+      );
+      setPage("library");
+    } catch {
+      setNotice("The selected file is not valid JSON.");
+    } finally {
+      event.target.value = "";
+    }
+  }
+
+  const nav = (
+    <aside className="sidebar">
+      <div className="brand-lockup">
+        <div className="brand-mark">5E</div>
+        <div>
+          <strong>ENGINEERING</strong>
+          <span>CHARACTER SYSTEMS</span>
+        </div>
+      </div>
+      <div className="workspace-label">WORKSPACE</div>
+      <nav className="main-nav" aria-label="Main navigation">
+        <button className={page === "builder" ? "nav-item active" : "nav-item"} onClick={() => setPage("builder")}>
+          <span className="nav-icon">◈</span>
+          <span><strong>Character Builder</strong><small>Build & validate</small></span>
+        </button>
+        <button className={page === "homebrew" ? "nav-item active" : "nav-item"} onClick={startNewRace}>
+          <span className="nav-icon">✧</span>
+          <span><strong>Homebrew Maker</strong><small>Create race content</small></span>
+        </button>
+        <button className={page === "library" ? "nav-item active" : "nav-item"} onClick={() => setPage("library")}>
+          <span className="nav-icon">▤</span>
+          <span><strong>Content Library</strong><small>{races.length} race records</small></span>
+        </button>
+      </nav>
+      <div className="sidebar-spacer" />
+      <div className="sidebar-bottom">
+        <div className="runtime-card">
+          <span className={owlbear.ready ? "runtime-dot online" : "runtime-dot"} />
+          <div>
+            <strong>{owlbear.ready ? "Owlbear connected" : owlbear.available ? "Connecting to Owlbear" : "Browser workspace"}</strong>
+            <small>{owlbear.ready ? "SDK ready" : "Local editing enabled"}</small>
+          </div>
+        </div>
+        <div className="sidebar-version">BUILD 0.1.0 · D&D 5E</div>
+      </div>
+    </aside>
+  );
+
+  return (
+    <div className="app-shell">
+      {nav}
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumb">WORKSPACE <span>/</span> {page === "builder" ? "CHARACTER BUILDER" : page === "homebrew" ? "HOMEBREW MAKER" : "CONTENT LIBRARY"}</div>
+          <div className="topbar-actions">
+            <span className="sync-status"><i /> Local data saved in browser</span>
+            <select aria-label="Rules edition" value={edition} onChange={(event) => setEdition(event.target.value as Edition)}>
+              <option value="2014">5e · 2014 Rules</option>
+              <option value="2024">5e · 2024 Rules</option>
+            </select>
+          </div>
+        </header>
+
+        <div className="page-content">
+          {notice && (
+            <div className="notice" role="status">
+              <span>{notice}</span>
+              <button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button>
+            </div>
+          )}
+
+          {page === "builder" && (
+            <section className="page-section">
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">PLAYER WORKSPACE / CHARACTER CREATION</div>
+                  <h1>Character Builder</h1>
+                  <p>Build a character from structured content. Choices are checked by the rules engine before saving.</p>
+                </div>
+                <div className="heading-actions">
+                  <span className="edition-chip">RULESET {edition}</span>
+                  <button className="button button-secondary" onClick={() => importInput.current?.click()}>Import race data</button>
+                </div>
+              </div>
+              <div className="builder-grid">
+                <section className="panel race-panel">
+                  <div className="panel-heading">
+                    <div><span className="eyebrow">STEP 02 / ANCESTRY</span><h2>Choose a race</h2></div>
+                    <span className="count-pill">{races.length} available</span>
+                  </div>
+                  <input
+                    className="search-input"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search races..."
+                    aria-label="Search races"
+                  />
+                  {filteredRaces.length ? (
+                    <div className="race-list">
+                      {filteredRaces.map((race) => (
+                        <button
+                          key={race.id}
+                          className={selectedRaceId === race.id ? "race-list-item selected" : "race-list-item"}
+                          onClick={() => { setSelectedRaceId(race.id); setSelections({}); }}
+                        >
+                          <span className="race-initial">{race.name.slice(0, 1).toUpperCase()}</span>
+                          <span className="race-list-copy"><strong>{race.name}</strong><small>{race.source || "Unspecified source"}</small></span>
+                          <span className="row-chevron">›</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="empty-state compact">
+                      <div className="empty-icon">⌕</div>
+                      <strong>No race data yet</strong>
+                      <p>Import the race JSON from your reference archive or create a homebrew race.</p>
+                      <button className="button button-primary" onClick={() => importInput.current?.click()}>Import races.json</button>
+                      <button className="text-button" onClick={startNewRace}>Create a homebrew race</button>
+                    </div>
+                  )}
+                </section>
+
+                <section className="panel detail-panel">
+                  {selectedRace ? (
+                    <>
+                      <div className="race-detail-heading">
+                        <div>
+                          <span className="eyebrow">ANCESTRY PROFILE</span>
+                          <h2>{selectedRace.name}</h2>
+                          <p>{selectedRace.source || "Source not specified"}</p>
+                        </div>
+                        <button className="icon-button" onClick={() => editRace(selectedRace)} title="Edit this race">✎</button>
+                      </div>
+                      <div className="stat-tags">
+                        <span>{selectedRace.size}</span>
+                        <span>{selectedRace.speed} ft. speed</span>
+                        <span>{selectedRace.languages.fixed.length} fixed language(s)</span>
+                        {selectedRace.edition && <span>{selectedRace.edition === "both" ? "2014 + 2024" : selectedRace.edition}</span>}
+                      </div>
+                      {selectedRace.description && <p className="race-description">{selectedRace.description}</p>}
+                      <div className="divider-label"><span>RACIAL TRAITS</span></div>
+                      <div className="trait-stack">
+                        {selectedRace.traits.map((trait, index) => {
+                          const groups = trait.choiceGroups ?? [];
+                          const key = traitPath(trait, index);
+                          return (
+                            <article className="trait-card" key={key}>
+                              <div className="trait-card-heading">
+                                <h3>{trait.name || `Trait ${index + 1}`}</h3>
+                                {groups.length > 0 && <span className="choice-count">{groups.length} choice group(s)</span>}
+                              </div>
+                              {trait.text && <p>{trait.text}</p>}
+                              {groups.map((group) => (
+                                <ChoiceGroupField
+                                  key={group.id}
+                                  group={group}
+                                  path={[key]}
+                                  selections={selections}
+                                  onChange={handleChoiceChange}
+                                />
+                              ))}
+                            </article>
+                          );
+                        })}
+                        {!selectedRace.traits.length && <p className="muted-copy">No traits defined for this record.</p>}
+                      </div>
+                      <div className="divider-label"><span>DERIVED FROM SELECTIONS</span></div>
+                      <div className="derived-grid">
+                        {ABILITIES.map((ability) => (
+                          <div className="derived-stat" key={ability}>
+                            <span>{ability.toUpperCase()}</span>
+                            <strong>{derived?.abilities[ability] ?? 10}</strong>
+                          </div>
+                        ))}
+                        <div className="derived-stat">
+                          <span>SPEED</span><strong>{derived?.speed ?? selectedRace.speed}<small> ft.</small></strong>
+                        </div>
+                      </div>
+                      {derived && (derived.defenses.length > 0 || derived.skills.length > 0 || derived.grantedContent.length > 0) && (
+                        <div className="grant-summary">
+                          {[...derived.defenses, ...derived.skills.map((skill) => `Skill: ${skill}`), ...derived.grantedContent.map((item) => `${item.type}: ${item.value}`)].map((item) => <span key={item}>{item}</span>)}
+                        </div>
+                      )}
+                      {choiceErrors.length > 0 && (
+                        <div className="validation-box">
+                          <strong>Choice validation</strong>
+                          {choiceErrors.map((error) => <p key={error.key}>{error.message}</p>)}
+                        </div>
+                      )}
+                      <div className="builder-footer">
+                        <label className="character-name-field">
+                          <span>CHARACTER NAME</span>
+                          <input value={characterName} onChange={(event) => setCharacterName(event.target.value)} />
+                        </label>
+                        <button className="button button-primary" disabled={choiceErrors.length > 0} onClick={saveCharacter}>Save character build <span>→</span></button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="empty-state detail-empty">
+                      <div className="empty-icon">◈</div>
+                      <h2>Start with your content library</h2>
+                      <p>Import <code>play5e.net/data/races.json</code> from the extracted FULL.zip archive, or create your own race definition.</p>
+                      <div className="empty-actions">
+                        <button className="button button-primary" onClick={() => importInput.current?.click()}>Import race JSON</button>
+                        <button className="button button-secondary" onClick={startNewRace}>Create race</button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+              <div className="saved-strip">
+                <div><span className="eyebrow">RECENT BUILDS</span><strong>{characters.length} saved character(s)</strong></div>
+                <div className="saved-list">
+                  {characters.slice(0, 4).map((character) => (
+                    <span className="saved-chip" key={character.id}>{character.name}<small>{character.edition}</small></span>
+                  ))}
+                  {!characters.length && <span className="muted-copy">Your saved character builds will appear here.</span>}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {page === "homebrew" && (
+            <section className="page-section">
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">CONTENT WORKSHOP / CREATION TOOLS</div>
+                  <h1>{editing ? "Edit race definition" : "Race homebrew maker"}</h1>
+                  <p>Create structured race content with mechanical effects and player-facing choice groups.</p>
+                </div>
+                <div className="heading-actions">
+                  <button className="button button-secondary" onClick={() => setPage("library")}>Cancel</button>
+                  <button className="button button-primary" onClick={saveDraft}>Save to library <span>→</span></button>
+                </div>
+              </div>
+
+              <div className="editor-layout">
+                <div className="editor-main">
+                  <section className="panel editor-panel">
+                    <div className="panel-heading"><div><span className="eyebrow">01 / CORE DEFINITION</span><h2>Race identity</h2></div><span className="step-number">01</span></div>
+                    <div className="form-grid two">
+                      <label className="field"><span>RACE NAME <b>*</b></span><input value={draft.name} onChange={(event) => updateDraft("name", event.target.value)} placeholder="e.g. Clockwork Kin" /></label>
+                      <label className="field"><span>SOURCE</span><input value={draft.source} onChange={(event) => updateDraft("source", event.target.value)} placeholder="Homebrew" /></label>
+                    </div>
+                    <label className="field"><span>DESCRIPTION</span><textarea rows={4} value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} placeholder="Describe this ancestry and its place in the world..." /></label>
+                    <div className="form-grid two">
+                      <label className="field"><span>SIZE</span><select value={draft.size} onChange={(event) => updateDraft("size", event.target.value as RaceDefinition["size"])}>{["Tiny", "Small", "Medium", "Large", "Huge"].map((size) => <option key={size}>{size}</option>)}</select></label>
+                      <label className="field"><span>WALKING SPEED (FT.)</span><input type="number" min="0" max="120" step="5" value={draft.speed} onChange={(event) => updateDraft("speed", Math.max(0, Number(event.target.value) || 0))} /></label>
+                    </div>
+                    <div className="form-grid two">
+                      <label className="field"><span>FIXED LANGUAGES</span><input value={draft.languages.fixed.join(", ")} onChange={(event) => updateDraft("languages", { ...draft.languages, fixed: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} placeholder="Common, Elvish" /></label>
+                      <label className="field"><span>ADDITIONAL LANGUAGES TO CHOOSE</span><input type="number" min="0" max="10" value={draft.languages.choose} onChange={(event) => updateDraft("languages", { ...draft.languages, choose: Math.max(0, Number(event.target.value) || 0) })} /></label>
+                    </div>
+                  </section>
+
+                  <section className="panel editor-panel">
+                    <div className="panel-heading">
+                      <div><span className="eyebrow">02 / FEATURES & TRAITS</span><h2>Racial traits</h2><p className="panel-subtitle">Traits can carry choice groups; each option can grant an effect.</p></div>
+                      <button className="button button-secondary small" onClick={addTrait}>＋ Add trait</button>
+                    </div>
+                    {draft.traits.map((trait, traitIndex) => (
+                      <article className="trait-editor" key={traitPath(trait, traitIndex)}>
+                        <div className="trait-editor-top">
+                          <span className="trait-index">TRAIT {String(traitIndex + 1).padStart(2, "0")}</span>
+                          <button className="remove-button" onClick={() => removeTrait(traitIndex)}>Remove</button>
+                        </div>
+                        <label className="field"><span>TRAIT NAME</span><input value={trait.name} onChange={(event) => updateTrait(traitIndex, { name: event.target.value })} placeholder="e.g. Arcane Adaptation" /></label>
+                        <label className="field"><span>DESCRIPTION / RULE TEXT</span><textarea rows={3} value={trait.text} onChange={(event) => updateTrait(traitIndex, { text: event.target.value })} placeholder="Describe what the trait does..." /></label>
+                        <div className="choice-editor-heading">
+                          <div><strong>Player choices</strong><small>Define how many options can be selected.</small></div>
+                          <button className="text-button" onClick={() => addChoiceGroup(traitIndex)}>＋ Add choice group</button>
+                        </div>
+                        {(trait.choiceGroups ?? []).map((group, groupIndex) => (
+                          <div className="choice-editor" key={group.id}>
+                            <div className="choice-editor-header">
+                              <label className="field grow"><span>CHOICE GROUP LABEL</span><input value={group.label} onChange={(event) => updateChoiceGroup(traitIndex, groupIndex, { label: event.target.value })} /></label>
+                              <button className="remove-button" onClick={() => removeChoiceGroup(traitIndex, groupIndex)}>Remove group</button>
+                            </div>
+                            <div className="form-grid three compact-grid">
+                              <label className="field"><span>SELECTION TYPE</span><select value={group.selection.type} onChange={(event) => updateChoiceGroup(traitIndex, groupIndex, { selection: { ...group.selection, type: event.target.value as "single" | "multiple", max: event.target.value === "single" ? 1 : Math.max(1, group.selection.max) } })}><option value="single">Single</option><option value="multiple">Multiple</option></select></label>
+                              <label className="field"><span>MINIMUM</span><input type="number" min="0" max={group.options.length} value={group.selection.min} onChange={(event) => updateChoiceGroup(traitIndex, groupIndex, { selection: { ...group.selection, min: Math.max(0, Number(event.target.value) || 0), max: Math.max(Number(event.target.value) || 0, group.selection.max) } })} /></label>
+                              <label className="field"><span>MAXIMUM</span><input type="number" min="0" max={group.options.length} value={group.selection.max} onChange={(event) => updateChoiceGroup(traitIndex, groupIndex, { selection: { ...group.selection, max: Math.max(group.selection.min, Number(event.target.value) || 0) } })} /></label>
+                            </div>
+                            <div className="option-editor-list">
+                              {group.options.map((option, optionIndex) => {
+                                const abilityEffect = option.effects?.find((effect) => effect.type === "ability");
+                                return (
+                                  <div className="option-editor" key={option.id}>
+                                    <div className="option-title"><span>OPTION {optionIndex + 1}</span><input value={option.label} onChange={(event) => updateChoiceOption(traitIndex, groupIndex, optionIndex, { label: event.target.value })} placeholder="Option name" /></div>
+                                    <input className="option-description" value={option.description ?? ""} onChange={(event) => updateChoiceOption(traitIndex, groupIndex, optionIndex, { description: event.target.value })} placeholder="Optional explanation shown to the player" />
+                                    <div className="option-effect-row">
+                                      <span>GRANTED ABILITY EFFECT</span>
+                                      <select value={String(abilityEffect?.target ?? "")} onChange={(event) => {
+                                        const effects = (option.effects ?? []).filter((effect) => effect.type !== "ability");
+                                        if (event.target.value) effects.push({ id: abilityEffect?.id ?? createId("effect"), type: "ability", target: event.target.value, amount: abilityEffect?.amount ?? 1 });
+                                        updateChoiceOption(traitIndex, groupIndex, optionIndex, { effects });
+                                      }}>
+                                        <option value="">No ability modifier</option>
+                                        {ABILITIES.map((ability) => <option key={ability} value={ability}>{abilityLabels[ability]}</option>)}
+                                      </select>
+                                      <input aria-label="Ability modifier amount" type="number" value={Number(abilityEffect?.amount ?? 1)} disabled={!abilityEffect} onChange={(event) => {
+                                        const effects = [...(option.effects ?? [])].map((effect) => effect.id === abilityEffect?.id ? { ...effect, amount: Number(event.target.value) || 0 } : effect);
+                                        updateChoiceOption(traitIndex, groupIndex, optionIndex, { effects });
+                                      }} />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <button className="text-button add-option" onClick={() => addChoiceOption(traitIndex, groupIndex)}>＋ Add option</button>
+                          </div>
+                        ))}
+                        {!(trait.choiceGroups ?? []).length && <p className="muted-copy no-choice-copy">No choice group attached to this trait.</p>}
+                      </article>
+                    ))}
+                    {!draft.traits.length && <div className="inline-empty">No traits added. Add a trait to define what this race can do.</div>}
+                  </section>
+
+                  <section className="panel editor-panel">
+                    <div className="panel-heading"><div><span className="eyebrow">03 / PASSIVE MODIFIERS</span><h2>Race-wide effects</h2><p className="panel-subtitle">These effects apply automatically whenever this race is selected.</p></div><button className="button button-secondary small" onClick={addRaceAbilityEffect}>＋ Ability modifier</button></div>
+                    {(draft.effects ?? []).filter((effect) => effect.type === "ability").map((effect) => (
+                      <div className="effect-editor-row" key={effect.id}>
+                        <span className="effect-indicator">＋</span>
+                        <select value={effect.target ?? "str"} onChange={(event) => updateRaceAbilityEffect(effect.id, { target: event.target.value })}>{ABILITIES.map((ability) => <option key={ability} value={ability}>{abilityLabels[ability]}</option>)}</select>
+                        <span>by</span>
+                        <input type="number" value={Number(effect.amount ?? 0)} onChange={(event) => updateRaceAbilityEffect(effect.id, { amount: Number(event.target.value) || 0 })} />
+                        <button className="remove-button" onClick={() => removeRaceEffect(effect.id)}>Remove</button>
+                      </div>
+                    ))}
+                    {!(draft.effects ?? []).some((effect) => effect.type === "ability") && <p className="muted-copy no-choice-copy">No race-wide effects defined. You can add them now or later.</p>}
+                    <p className="preserve-note">Imported fields not displayed in this editor (such as legacy choice tables and subrace metadata) are retained when saving.</p>
+                  </section>
+                </div>
+
+                <aside className="editor-aside">
+                  <div className="panel aside-card">
+                    <span className="eyebrow">LIVE VALIDATION</span>
+                    <div className="validation-score"><strong>{draft.name.trim() ? "READY" : "DRAFT"}</strong><span>{draft.traits.length} traits</span></div>
+                    <p>{draft.name.trim() ? "The required race name is present. Choice requirements are checked when a player selects this content." : "Enter a race name to make this definition ready to save."}</p>
+                    <div className="aside-divider" />
+                    <div className="mini-stat"><span>SIZE</span><strong>{draft.size}</strong></div>
+                    <div className="mini-stat"><span>WALK SPEED</span><strong>{draft.speed} ft.</strong></div>
+                    <div className="mini-stat"><span>LANGUAGES</span><strong>{draft.languages.fixed.length} fixed · {draft.languages.choose} choose</strong></div>
+                  </div>
+                  <div className="panel aside-card">
+                    <span className="eyebrow">SCHEMA NOTES</span>
+                    <h3>Compatible by design</h3>
+                    <p>Core race fields mirror the data model observed in FULL.zip. New choice groups and effects are additive extensions.</p>
+                    <p className="aside-footnote">This editor currently focuses on races. Other homebrew categories will be built on the same choice and effect engines.</p>
+                  </div>
+                </aside>
+              </div>
+            </section>
+          )}
+
+          {page === "library" && (
+            <section className="page-section">
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">CONTENT WORKSHOP / LOCAL STORAGE</div>
+                  <h1>Content Library</h1>
+                  <p>Manage race definitions imported from JSON or authored in the homebrew maker.</p>
+                </div>
+                <div className="heading-actions">
+                  <button className="button button-secondary" onClick={() => importInput.current?.click()}>Import JSON</button>
+                  <button className="button button-secondary" disabled={!races.length} onClick={() => downloadJson("5e-race-library.json", races)}>Export library ↓</button>
+                  <button className="button button-primary" onClick={startNewRace}>＋ New race</button>
+                </div>
+              </div>
+              <div className="library-summary">
+                <div className="summary-card"><span>RACE RECORDS</span><strong>{races.length}</strong><small>Saved in this browser</small></div>
+                <div className="summary-card"><span>CHARACTER BUILDS</span><strong>{characters.length}</strong><small>Local character drafts</small></div>
+                <div className="summary-card"><span>DATA FORMAT</span><strong>JSON</strong><small>Import / export portable</small></div>
+              </div>
+              <section className="panel library-panel">
+                <div className="panel-heading">
+                  <div><span className="eyebrow">RACE COLLECTION</span><h2>All race records</h2></div>
+                  <input className="search-input library-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter by name..." />
+                </div>
+                {filteredRaces.length ? (
+                  <div className="library-table">
+                    <div className="library-table-head"><span>NAME</span><span>SOURCE</span><span>TRAITS</span><span>SIZE / SPEED</span><span>ACTIONS</span></div>
+                    {filteredRaces.map((race) => (
+                      <div className="library-row" key={race.id}>
+                        <div className="library-name"><span className="race-initial">{race.name.slice(0, 1).toUpperCase()}</span><strong>{race.name}</strong></div>
+                        <span className="library-source">{race.source || "—"}</span>
+                        <span>{race.traits.length}</span>
+                        <span>{race.size} · {race.speed} ft.</span>
+                        <div className="library-actions">
+                          <button className="text-button" onClick={() => { setSelectedRaceId(race.id); setPage("builder"); }}>Build</button>
+                          <button className="text-button" onClick={() => editRace(race)}>Edit</button>
+                          <button className="text-button danger-text" onClick={() => {
+                            setRaces((current) => current.filter((item) => item.id !== race.id));
+                            if (selectedRaceId === race.id) setSelectedRaceId("");
+                          }}>Delete</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty-state library-empty">
+                    <div className="empty-icon">▤</div>
+                    <h2>Your library is empty</h2>
+                    <p>Extract FULL.zip and import <code>play5e.net/data/races.json</code> to load its race records into this browser.</p>
+                    <div className="empty-actions">
+                      <button className="button button-primary" onClick={() => importInput.current?.click()}>Choose JSON file</button>
+                      <button className="button button-secondary" onClick={startNewRace}>Create from scratch</button>
+                    </div>
+                  </div>
+                )}
+              </section>
+              <div className="storage-note"><span>ⓘ</span><p>Library data is stored in this browser, not in GitHub. Export a backup before clearing browser data or switching devices.</p></div>
+            </section>
+          )}
+        </div>
+      </main>
+      <input ref={importInput} className="visually-hidden" type="file" accept=".json,application/json" onChange={handleImport} />
+    </div>
+  );
+}
+
+export default App;
