@@ -470,7 +470,8 @@ function App() {
       setNotice(
         `Imported ${result.races.length} race record(s). ${result.rejected} invalid record(s) skipped.`,
       );
-      setPage("library");
+      setHomebrewCategory("Races");
+      setPage("homebrew");
     } catch {
       setNotice("The selected file is not valid JSON.");
     } finally {
