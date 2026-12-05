@@ -47,8 +47,68 @@ function traitPath(trait: RaceTrait, index: number): string {
   return legacyId || `trait-${index}-${slugify(trait.name) || "feature"}`;
 }
 
+function asiChoiceKeys(race: RaceDefinition) {
+  const base = `race-asi:${race.id}`;
+  return {
+    spread: base,
+    mode: `${base}:mode`,
+    primary: `${base}:primary`,
+    secondary: `${base}:secondary`,
+  };
+}
+
+function selectedAsiChoiceEffects(
+  race: RaceDefinition,
+  selections: ChoiceSelections,
+) {
+  const choice = race.asiChoice;
+  if (!choice) return [];
+  const keys = asiChoiceKeys(race);
+  const amount = Number(choice.amount ?? 1);
+
+  if (choice.flexible === "split-or-even" && selections[keys.mode]?.[0] === "split") {
+    const primary = selections[keys.primary]?.[0];
+    const secondary = selections[keys.secondary]?.[0];
+    if (!primary || !secondary || primary === secondary) return [];
+    return [
+      { id: `asi-choice-${race.id}-primary`, type: "ability" as const, target: primary, amount: 2 },
+      { id: `asi-choice-${race.id}-secondary`, type: "ability" as const, target: secondary, amount: 1 },
+    ];
+  }
+
+  return (selections[keys.spread] ?? []).map((ability) => ({
+    id: `asi-choice-${race.id}-${ability}`,
+    type: "ability" as const,
+    target: ability,
+    amount,
+  }));
+}
+
+function validateAsiChoice(race: RaceDefinition, selections: ChoiceSelections): string[] {
+  const choice = race.asiChoice;
+  if (!choice) return [];
+  const keys = asiChoiceKeys(race);
+  const count = Math.max(1, Number(choice.count) || 1);
+
+  if (choice.flexible === "split-or-even" && selections[keys.mode]?.[0] === "split") {
+    const primary = selections[keys.primary]?.[0];
+    const secondary = selections[keys.secondary]?.[0];
+    const errors: string[] = [];
+    if (!primary || !secondary) errors.push("Choose two different abilities for the +2/+1 increase.");
+    else if (primary === secondary) errors.push("The +2 and +1 increases must apply to different abilities.");
+    return errors;
+  }
+
+  const selected = selections[keys.spread] ?? [];
+  if (new Set(selected).size !== count) {
+    return [`Choose ${count} different abilities for the ability score increase.`];
+  }
+  return [];
+}
+
 function allRaceEffects(race: RaceDefinition, selections: ChoiceSelections) {
   return [
+    ...selectedAsiChoiceEffects(race, selections),
     ...(race.effects ?? []),
     ...race.traits.flatMap((trait, index) => [
       ...(trait.effects ?? []),
@@ -62,13 +122,19 @@ function allRaceEffects(race: RaceDefinition, selections: ChoiceSelections) {
 }
 
 function allChoiceErrors(race: RaceDefinition, selections: ChoiceSelections) {
-  return race.traits.flatMap((trait, index) =>
+  const asiErrors = validateAsiChoice(race, selections).map((message) => ({
+    key: `asi:${race.id}`,
+    groupId: "ability-score-choice",
+    message,
+  }));
+  const traitErrors = race.traits.flatMap((trait, index) =>
     validateChoiceGroups(
       trait.choiceGroups ?? [],
       selections,
       [traitPath(trait, index)],
     ),
   );
+  return [...asiErrors, ...traitErrors];
 }
 
 function downloadJson(filename: string, data: unknown) {
@@ -498,6 +564,45 @@ function App() {
                         {selectedRace.edition && <span>{selectedRace.edition === "both" ? "2014 + 2024" : selectedRace.edition}</span>}
                       </div>
                       {selectedRace.description && <p className="race-description">{selectedRace.description}</p>}
+                      {selectedRace.asiChoice && (() => {
+                        const keys = asiChoiceKeys(selectedRace);
+                        const choice = selectedRace.asiChoice;
+                        const mode = selections[keys.mode]?.[0] ?? "spread";
+                        const selected = selections[keys.spread] ?? [];
+                        const count = Math.max(1, Number(choice.count) || 1);
+                        const amount = Number(choice.amount ?? 1);
+                        const splitMode = choice.flexible === "split-or-even";
+                        return (
+                          <section className="asi-choice-card">
+                            <div className="choice-group-heading">
+                              <div><span className="eyebrow">ABILITY SCORE INCREASE</span><h4>Choose your ability increases</h4></div>
+                              <span className="choice-rule">{splitMode ? "+2 / +1 or +1 × 3" : `+${amount} to ${count}`}</span>
+                            </div>
+                            {splitMode && (
+                              <div className="asi-mode-toggle">
+                                <label><input type="radio" name={keys.mode} checked={mode === "spread"} onChange={() => setSelections((current) => ({ ...current, [keys.mode]: ["spread"], [keys.primary]: [], [keys.secondary]: [] }))} /> +1 to three different abilities</label>
+                                <label><input type="radio" name={keys.mode} checked={mode === "split"} onChange={() => setSelections((current) => ({ ...current, [keys.mode]: ["split"], [keys.spread]: [] }))} /> +2 to one ability and +1 to another</label>
+                              </div>
+                            )}
+                            {splitMode && mode === "split" ? (
+                              <div className="asi-split-fields">
+                                <label className="field"><span>ABILITY THAT GAINS +2</span><select value={selections[keys.primary]?.[0] ?? ""} onChange={(event) => handleChoiceChange(keys.primary, event.target.value ? [event.target.value] : [])}><option value="">Choose ability...</option>{ABILITIES.map((ability) => <option key={ability} value={ability}>{abilityLabels[ability]}</option>)}</select></label>
+                                <label className="field"><span>ABILITY THAT GAINS +1</span><select value={selections[keys.secondary]?.[0] ?? ""} onChange={(event) => handleChoiceChange(keys.secondary, event.target.value ? [event.target.value] : [])}><option value="">Choose a different ability...</option>{ABILITIES.filter((ability) => ability !== selections[keys.primary]?.[0]).map((ability) => <option key={ability} value={ability}>{abilityLabels[ability]}</option>)}</select></label>
+                              </div>
+                            ) : (
+                              <div className="asi-ability-grid">
+                                {ABILITIES.map((ability) => {
+                                  const checked = selected.includes(ability);
+                                  return <label className={checked ? "asi-ability checked" : "asi-ability"} key={ability}>
+                                    <input type="checkbox" checked={checked} disabled={!checked && selected.length >= count} onChange={(event) => handleChoiceChange(keys.spread, event.target.checked ? [...selected, ability] : selected.filter((item) => item !== ability))} />
+                                    <span>{ability.toUpperCase()}</span><strong>{abilityLabels[ability]}</strong><small>+{amount}</small>
+                                  </label>;
+                                })}
+                              </div>
+                            )}
+                          </section>
+                        );
+                      })()}
                       <div className="divider-label"><span>RACIAL TRAITS</span></div>
                       <div className="trait-stack">
                         {selectedRace.traits.map((trait, index) => {
@@ -678,6 +783,22 @@ function App() {
 
                   <section className="panel editor-panel">
                     <div className="panel-heading"><div><span className="eyebrow">03 / PASSIVE MODIFIERS</span><h2>Race-wide effects</h2><p className="panel-subtitle">These effects apply automatically whenever this race is selected.</p></div><button className="button button-secondary small" onClick={addRaceAbilityEffect}>＋ Ability modifier</button></div>
+                    <div className="asi-editor-block">
+                      <div className="choice-editor-heading">
+                        <div><strong>Ability score choice</strong><small>Offer a player a structured ability increase instead of a fixed modifier.</small></div>
+                        {!draft.asiChoice && <button className="text-button" onClick={() => updateDraft("asiChoice", { count: 3, amount: 1, flexible: "split-or-even" })}>＋ Add ASI choice</button>}
+                      </div>
+                      {draft.asiChoice && (
+                        <>
+                          <div className="form-grid three compact-grid">
+                            <label className="field"><span>HOW MANY ABILITIES</span><input type="number" min="1" max="6" value={draft.asiChoice.count} disabled={draft.asiChoice.flexible === "split-or-even"} onChange={(event) => updateDraft("asiChoice", { ...draft.asiChoice!, count: Math.max(1, Math.min(6, Number(event.target.value) || 1)) })} /></label>
+                            <label className="field"><span>INCREASE PER ABILITY</span><input type="number" min="1" max="3" value={draft.asiChoice.amount} disabled={draft.asiChoice.flexible === "split-or-even"} onChange={(event) => updateDraft("asiChoice", { ...draft.asiChoice!, amount: Math.max(1, Math.min(3, Number(event.target.value) || 1)) })} /></label>
+                            <label className="field"><span>CHOICE FORMAT</span><select value={draft.asiChoice.flexible === "split-or-even" ? "split-or-even" : "fixed"} onChange={(event) => updateDraft("asiChoice", event.target.value === "split-or-even" ? { count: 3, amount: 1, flexible: "split-or-even" } : { count: 2, amount: 1 })}><option value="fixed">Choose N different abilities</option><option value="split-or-even">+2/+1 or +1 to three</option></select></label>
+                          </div>
+                          <div className="asi-editor-actions"><span className="muted-copy">{draft.asiChoice.flexible === "split-or-even" ? "Player chooses either +2/+1 or +1 to three different abilities." : `Player chooses ${draft.asiChoice.count} different abilities, each gaining +${draft.asiChoice.amount}.`}</span><button className="remove-button" onClick={() => updateDraft("asiChoice", null)}>Remove ASI choice</button></div>
+                        </>
+                      )}
+                    </div>
                     {(draft.effects ?? []).filter((effect) => effect.type === "ability").map((effect) => (
                       <div className="effect-editor-row" key={effect.id}>
                         <span className="effect-indicator">＋</span>
