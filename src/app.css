@@ -301,3 +301,32 @@ input, select, textarea { color: var(--text); }
   .library-row > .library-source, .library-row > span:nth-child(3), .library-row > span:nth-child(4) { display: none; }
   .library-actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
+
+
+.asi-choice-card { margin: 15px 0 17px; padding: 13px; border: 1px solid rgba(214,173,103,.28); border-radius: 7px; background: linear-gradient(140deg,rgba(214,173,103,.07),rgba(25,32,40,.8)); }
+.asi-choice-card .choice-group-heading { margin-bottom: 12px; }
+.asi-choice-card h4 { color: #e5ca92; font: 600 12px var(--display); margin: 4px 0 0; }
+.asi-mode-toggle { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 11px; }
+.asi-mode-toggle label { display: flex; align-items: center; gap: 7px; color: #b9c1c4; padding: 8px 10px; background: #202832; border: 1px solid #37414b; border-radius: 5px; font-size: 9px; cursor: pointer; }
+.asi-mode-toggle input { accent-color: var(--gold); }
+.asi-ability-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.asi-ability { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 5px; padding: 8px; border-radius: 5px; border: 1px solid #36414b; background: #1e2630; cursor: pointer; }
+.asi-ability.checked { border-color: rgba(214,173,103,.65); background: rgba(214,173,103,.1); }
+.asi-ability input { accent-color: var(--gold); }
+.asi-ability > span { color: #9ca8af; font: 8px var(--mono); }
+.asi-ability strong { color: #d8dfe0; font-size: 9px; font-weight: 500; }
+.asi-ability small { color: #e4c386; font: 9px var(--mono); }
+.asi-split-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.asi-split-fields .field { margin-top: 0; }
+.asi-split-fields .field select { background: #121820; border: 1px solid #36414c; border-radius: 5px; color: var(--text); padding: 9px; font-size: 10px; }
+.asi-editor-block { margin: 12px 19px 15px; padding: 12px; border: 1px solid #3a434d; border-radius: 6px; background: #1a2129; }
+.asi-editor-block .choice-editor-heading { border: 0; margin: 0; padding: 0; }
+.asi-editor-block .choice-editor-heading .text-button { white-space: nowrap; }
+.asi-editor-block .form-grid { margin-top: 8px; }
+.asi-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.asi-editor-actions .muted-copy { font-size: 9px; }
+@media (max-width: 560px) {
+  .asi-ability-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .asi-split-fields { grid-template-columns: 1fr; }
+  .asi-editor-actions { align-items: flex-start; flex-direction: column; }
+}
