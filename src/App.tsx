@@ -10,6 +10,7 @@ import {
   type ChoiceOption,
   type ChoiceSelections,
   type Edition,
+  type MechanicalEffect,
   type RaceDefinition,
   type RaceTrait,
   type SavedCharacter,
@@ -419,14 +420,33 @@ function App() {
     });
   }
 
-  function addRaceAbilityEffect() {
-    updateDraft("effects", [
-      ...(draft.effects ?? []),
-      { id: createId("effect"), type: "ability", target: "str", amount: 1 },
-    ]);
+  function addRaceEffect(type: MechanicalEffect["type"]) {
+    const effect: MechanicalEffect = { id: createId("effect"), type };
+    if (type === "ability") {
+      effect.target = "str";
+      effect.amount = 1;
+    } else if (type === "abilityScore") {
+      effect.target = "str";
+      effect.amount = 10;
+      effect.operation = "set";
+    } else if (type === "skill" || type === "save" || type === "proficiency") {
+      effect.target = type === "skill" ? "Perception" : type === "save" ? "Wisdom" : "Simple weapons";
+    } else if (type === "defense") {
+      effect.target = "fire";
+      effect.subtype = "Resistance";
+    } else if (type === "stat") {
+      effect.target = "speed";
+      effect.amount = 5;
+    } else if (type === "bonus") {
+      effect.target = "initiative";
+      effect.amount = 1;
+    } else {
+      effect.value = "";
+    }
+    updateDraft("effects", [...(draft.effects ?? []), effect]);
   }
 
-  function updateRaceAbilityEffect(effectId: string, patch: { target?: string; amount?: number }) {
+  function updateRaceEffect(effectId: string, patch: Partial<MechanicalEffect>) {
     updateDraft("effects", (draft.effects ?? []).map((effect) =>
       effect.id === effectId ? { ...effect, ...patch } : effect,
     ));
@@ -493,7 +513,7 @@ function App() {
             <button className={page === "library" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("library")}>Library</button>
           </nav>
           <div className="topbar-actions">
-            <span className="sync-status"><i /> Saved on this device</span>
+            <span className="sync-status"><i /> {owlbear.ready ? "Owlbear connected" : "Saved on this device"}</span>
             <select aria-label="Rules edition" value={edition} onChange={(event) => setEdition(event.target.value as Edition)}>
               <option value="2014">2014</option>
               <option value="2024">2024</option>
@@ -882,7 +902,22 @@ function App() {
                                         </section>
                       
                                         <section className="panel editor-panel">
-                                          <div className="panel-heading"><div><span className="eyebrow">03 / PASSIVE MODIFIERS</span><h2>Race-wide effects</h2><p className="panel-subtitle">These effects apply automatically whenever this race is selected.</p></div><button className="button button-secondary small" onClick={addRaceAbilityEffect}>＋ Ability modifier</button></div>
+                                          <div className="panel-heading"><div><span className="eyebrow">03 / MECHANICAL RULES</span><h2>Effects</h2><p className="panel-subtitle">Applied automatically to the character: ability scores, skills, proficiencies, defenses and more.</p></div>
+                                            <select className="effect-add-select" aria-label="Add an effect" defaultValue="" onChange={(event) => { if (event.target.value) addRaceEffect(event.target.value as MechanicalEffect["type"]); event.currentTarget.value = ""; }}>
+                                              <option value="">＋ Add an effect...</option>
+                                              <option value="ability">Ability modifier</option>
+                                              <option value="abilityScore">Set ability score</option>
+                                              <option value="skill">Skill proficiency</option>
+                                              <option value="save">Saving throw</option>
+                                              <option value="proficiency">Proficiency or language</option>
+                                              <option value="defense">Resistance / immunity</option>
+                                              <option value="stat">AC, speed, initiative or HP</option>
+                                              <option value="bonus">Roll bonus</option>
+                                              <option value="feat">Grant a feat</option>
+                                              <option value="spell">Grant a spell</option>
+                                              <option value="action">Grant an action</option>
+                                            </select>
+                                          </div>
                                           <div className="asi-editor-block">
                                             <div className="choice-editor-heading">
                                               <div><strong>Ability score choice</strong><small>Offer a player a structured ability increase instead of a fixed modifier.</small></div>
@@ -899,16 +934,40 @@ function App() {
                                               </>
                                             )}
                                           </div>
-                                          {(draft.effects ?? []).filter((effect) => effect.type === "ability").map((effect) => (
-                                            <div className="effect-editor-row" key={effect.id}>
-                                              <span className="effect-indicator">＋</span>
-                                              <select value={effect.target ?? "str"} onChange={(event) => updateRaceAbilityEffect(effect.id, { target: event.target.value })}>{ABILITIES.map((ability) => <option key={ability} value={ability}>{abilityLabels[ability]}</option>)}</select>
-                                              <span>by</span>
-                                              <input type="number" value={Number(effect.amount ?? 0)} onChange={(event) => updateRaceAbilityEffect(effect.id, { amount: Number(event.target.value) || 0 })} />
-                                              <button className="remove-button" onClick={() => removeRaceEffect(effect.id)}>Remove</button>
-                                            </div>
-                                          ))}
-                                          {!(draft.effects ?? []).some((effect) => effect.type === "ability") && <p className="muted-copy no-choice-copy">No race-wide effects defined. You can add them now or later.</p>}
+                                          {(draft.effects ?? []).map((effect) => {
+                                            const grantsContent = effect.type === "feat" || effect.type === "spell" || effect.type === "action";
+                                            const hasAmount = effect.type === "ability" || effect.type === "abilityScore" || effect.type === "stat" || effect.type === "bonus";
+                                            return (
+                                              <div className="effect-editor-row" key={effect.id}>
+                                                <select aria-label="Effect type" value={effect.type} onChange={(event) => updateRaceEffect(effect.id, { type: event.target.value as MechanicalEffect["type"] })}>
+                                                  <option value="ability">Ability modifier</option>
+                                                  <option value="abilityScore">Set ability score</option>
+                                                  <option value="skill">Skill</option>
+                                                  <option value="save">Saving throw</option>
+                                                  <option value="proficiency">Proficiency</option>
+                                                  <option value="defense">Defense</option>
+                                                  <option value="stat">Stat</option>
+                                                  <option value="bonus">Bonus</option>
+                                                  <option value="feat">Feat</option>
+                                                  <option value="spell">Spell</option>
+                                                  <option value="action">Action</option>
+                                                </select>
+                                                {grantsContent ? (
+                                                  <input aria-label="Granted content" value={String(effect.value ?? "")} placeholder="Content name" onChange={(event) => updateRaceEffect(effect.id, { value: event.target.value })} />
+                                                ) : (
+                                                  <input aria-label="Effect target" value={effect.target ?? ""} placeholder="Target" onChange={(event) => updateRaceEffect(effect.id, { target: event.target.value })} />
+                                                )}
+                                                {hasAmount && <input aria-label="Effect amount" type="number" value={Number(effect.amount ?? 0)} onChange={(event) => updateRaceEffect(effect.id, { amount: Number(event.target.value) || 0 })} />}
+                                                {effect.type === "defense" && (
+                                                  <select aria-label="Defense type" value={effect.subtype ?? "Resistance"} onChange={(event) => updateRaceEffect(effect.id, { subtype: event.target.value })}>
+                                                    <option>Resistance</option><option>Immunity</option><option>Vulnerability</option><option>Condition Immunity</option>
+                                                  </select>
+                                                )}
+                                                <button className="remove-button" onClick={() => removeRaceEffect(effect.id)}>Remove</button>
+                                              </div>
+                                            );
+                                          })}
+                                          {!(draft.effects ?? []).length && <p className="muted-copy no-choice-copy">No effects yet.</p>}
                                           <p className="preserve-note">Imported fields not displayed in this editor (such as legacy choice tables and subrace metadata) are retained when saving.</p>
                                         </section>
                                       </div>
