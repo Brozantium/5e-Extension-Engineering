@@ -137,6 +137,43 @@ function allChoiceErrors(race: RaceDefinition, selections: ChoiceSelections) {
   return [...asiErrors, ...traitErrors];
 }
 
+function LegacyTraitTables({ value }: { value: unknown }) {
+  if (!Array.isArray(value)) return null;
+  const tables = value.filter(
+    (item): item is Record<string, unknown> => Boolean(item) && typeof item === "object",
+  );
+  if (!tables.length) return null;
+
+  return (
+    <div className="legacy-table-stack">
+      {tables.map((table, tableIndex) => {
+        const title = Array.isArray(table.headers)
+          ? table.headers.map((item) => String(item)).join(" · ")
+          : `Reference table ${tableIndex + 1}`;
+        const rows = Array.isArray(table.rows)
+          ? table.rows.filter((row): row is unknown[] => Array.isArray(row))
+          : [];
+        return (
+          <div className="legacy-table" key={tableIndex}>
+            <div className="legacy-table-title">{title}</div>
+            <table>
+              <tbody>
+                {rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((cell, cellIndex) => rowIndex === 0
+                      ? <th key={cellIndex}>{String(cell ?? "")}</th>
+                      : <td key={cellIndex}>{String(cell ?? "")}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function downloadJson(filename: string, data: unknown) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -560,7 +597,8 @@ function App() {
                       <div className="stat-tags">
                         <span>{selectedRace.size}</span>
                         <span>{selectedRace.speed} ft. speed</span>
-                        <span>{selectedRace.languages.fixed.length} fixed language(s)</span>
+                        {selectedRace.languages.fixed.length > 0 && <span>{selectedRace.languages.fixed.join(" · ")}</span>}
+                        {selectedRace.languages.choose > 0 && <span>+{selectedRace.languages.choose} language choice(s)</span>}
                         {selectedRace.edition && <span>{selectedRace.edition === "both" ? "2014 + 2024" : selectedRace.edition}</span>}
                       </div>
                       {selectedRace.description && <p className="race-description">{selectedRace.description}</p>}
@@ -615,6 +653,7 @@ function App() {
                                 {groups.length > 0 && <span className="choice-count">{groups.length} choice group(s)</span>}
                               </div>
                               {trait.text && <p>{trait.text}</p>}
+                              <LegacyTraitTables value={trait.tables} />
                               {groups.map((group) => (
                                 <ChoiceGroupField
                                   key={group.id}
