@@ -51,7 +51,7 @@ npm run build
 
 In the repository, open **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
 
-The workflow in `.github/workflows/pages.yml` checks TypeScript, runs Vitest, builds the app, then deploys the `dist` directory.
+The workflow in `.github/workflows/pages.yml` checks TypeScript, runs Vitest, audits dependencies, builds the app, then deploys the `dist` directory. The repository Pages source must be set to **GitHub Actions** before the deploy job can publish.
 
 After a successful deployment, the app and Owlbear manifest are hosted at:
 
