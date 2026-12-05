@@ -827,21 +827,21 @@ function App() {
                                             <label className="field"><span>SOURCE</span><input value={draft.source} onChange={(event) => updateDraft("source", event.target.value)} placeholder="Homebrew" /></label>
                                           </div>
                                           <label className="field"><span>RULES EDITION</span><select value={draft.edition ?? "both"} onChange={(event) => updateDraft("edition", event.target.value as RaceDefinition["edition"])}><option value="both">Both editions</option><option value="2014">2014</option><option value="2024">2024</option></select></label>
-                                          <label className="field"><span>DESCRIPTION</span><textarea rows={4} value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} placeholder="Describe this ancestry and its place in the world..." /></label>
                                           <div className="form-grid two">
                                             <label className="field"><span>SIZE</span><select value={draft.size} onChange={(event) => updateDraft("size", event.target.value as RaceDefinition["size"])}>{["Tiny", "Small", "Medium", "Large", "Huge"].map((size) => <option key={size}>{size}</option>)}</select></label>
                                             <label className="field"><span>WALKING SPEED (FT.)</span><input type="number" min="0" max="120" step="5" value={draft.speed} onChange={(event) => updateDraft("speed", Math.max(0, Number(event.target.value) || 0))} /></label>
                                           </div>
                                           <div className="form-grid two">
-                                            <label className="field"><span>FIXED LANGUAGES</span><input value={draft.languages.fixed.join(", ")} onChange={(event) => updateDraft("languages", { ...draft.languages, fixed: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} placeholder="Common, Elvish" /></label>
-                                            <label className="field"><span>ADDITIONAL LANGUAGES TO CHOOSE</span><input type="number" min="0" max="10" value={draft.languages.choose} onChange={(event) => updateDraft("languages", { ...draft.languages, choose: Math.max(0, Number(event.target.value) || 0) })} /></label>
+                                            <label className="field"><span>LANGUAGES IT KNOWS</span><input value={draft.languages.fixed.join(", ")} onChange={(event) => updateDraft("languages", { ...draft.languages, fixed: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} placeholder="Common" /></label>
+                                            <label className="field"><span>EXTRA LANGUAGES TO CHOOSE</span><input type="number" min="0" max="10" value={draft.languages.choose} onChange={(event) => updateDraft("languages", { ...draft.languages, choose: Math.max(0, Number(event.target.value) || 0) })} /></label>
                                           </div>
+                                          <label className="field"><span>DESCRIPTION</span><textarea rows={4} value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} placeholder="Describe this ancestry and its place in the world..." /></label>
                                         </section>
                       
                                         <section className="panel editor-panel">
                                           <div className="panel-heading">
-                                            <div><span className="eyebrow">02 / FEATURES & TRAITS</span><h2>Racial traits</h2><p className="panel-subtitle">Traits can carry choice groups; each option can grant an effect.</p></div>
-                                            <button className="button button-secondary small" onClick={addTrait}>＋ Add trait</button>
+                                            <div><span className="eyebrow">02 / FEATURES & TRAITS</span><h2>Traits</h2><p className="panel-subtitle">Shown in the builder and on the sheet’s Features tab. Add optional player choices and effects.</p></div>
+                                            <button className="button button-secondary small" onClick={addTrait}>＋ Add a trait</button>
                                           </div>
                                           {draft.traits.map((trait, traitIndex) => (
                                             <article className="trait-editor" key={traitPath(trait, traitIndex)}>
