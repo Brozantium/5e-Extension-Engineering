@@ -1261,6 +1261,9 @@ function App() {
                   </section>
                 </div>
               )}
+            </section>
+          )}
+
           {page === "character" && (
             <section className="page-section character-page">
               <div className="character-page-heading">
