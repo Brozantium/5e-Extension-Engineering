@@ -2,10 +2,12 @@
 
 A D&D 5e character-building and homebrew content workbench designed for browser use and Owlbear Rodeo.
 
-> **Current milestone: Race vertical slice (0.1.0).** The repository currently includes a Race library/editor, recursive choice handling, a deterministic effects resolver, browser-local persistence, and an Owlbear extension shell. It is not yet a complete character sheet or complete 2014/2024 rules implementation.
+> **Current milestone: GM Table + Character landing pages and Race vertical slice (0.3.0).** The app now has a GM-role-gated DM Table dashboard, a character collection page with local import/backup, a Race library/editor, recursive choice handling, a deterministic effects resolver and an Owlbear extension shell. It is not yet a complete character sheet or complete 2014/2024 rules implementation.
 
 ## What is included
 
+- Character collection page based on the supplied `charactertab.png` mockup, with character import and backup.
+- DM Table dashboard shown only when the Owlbear SDK reports the current room role as `GM`.
 - Character Builder race step with 2014 / 2024 edition selector.
 - Race JSON import and export.
 - Homebrew Race Maker with traits, choice groups, and ability modifiers.
@@ -13,13 +15,13 @@ A D&D 5e character-building and homebrew content workbench designed for browser 
 - Ability-score choice support, including the `+2/+1` and `+1 to three abilities` pattern.
 - Adapter for the legacy `trait.choice` structures used by the reference data.
 - Derived race statistics and granted-content summaries.
-- Browser-local character and content storage.
+- Browser-local character and content storage; character data is not automatically synchronized between players or devices.
 - Owlbear Rodeo SDK detection and extension manifest.
 - GitHub Actions typecheck, unit tests, build and Pages deployment workflow.
 
 ## Use the reference data
 
-The project was designed against the structure and behavior observed in the supplied `FULL.zip` reference archive. To import its race data:
+The project was designed against the structure and behavior observed in the supplied `FULL.zip` reference archive. The GM dashboard and the Character landing page are app-specific additions; they are not copied as existing pages from that archive. To import its race data:
 
 1. Extract `FULL.zip`.
 2. Locate `play5e.net/data/races.json`.
@@ -67,7 +69,7 @@ After Pages has deployed successfully:
 3. Paste the manifest URL above.
 4. Enable the extension in the room.
 
-The current Owlbear adapter detects whether the extension is embedded and whether the SDK is ready. Room, player and token data synchronization is not implemented yet.
+The Owlbear adapter detects whether the extension is embedded, reads the current player's `GM` / `PLAYER` role and reacts to player changes. The DM Table navigation and dashboard are hidden from players. This is a client-side UI gate, not server-side protection for secret data. Room, player and token data synchronization is not implemented yet.
 
 ## Storage and privacy
 

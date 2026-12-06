@@ -28,6 +28,6 @@ Categories include races, backgrounds, feats, spells, actions, items, magic item
 
 The reference Race editor exposes size, walking speed, languages, description, traits and effects, and converts fixed ability-score increases into ability effects when opening an item. It does not expose all original trait choice/table structures in its visible editor; some data can be lost on save. This project therefore preserves imported raw properties and adds structured choices without discarding legacy fields.
 
-## First implementation scope
+## Current implementation scope
 
-This vertical slice provides a browser-based Race library, Race homebrew editor, recursive choice resolution, deterministic effect resolver, JSON import/export and an Owlbear-ready shell. It does not claim to reproduce the full builder or every rules interaction yet.
+The app adds a GM-only DM Table dashboard and a Character collection page inspired by the supplied `charactertab.png` mockup. These are app-specific navigation surfaces, not pages found in `FULL.zip`. The current functional rules slice remains a browser-based Race library/editor, recursive choice resolution, deterministic effect resolver, JSON import/export and an Owlbear role adapter. Only the Races category in Homebrew is fully implemented; the other Homebrew categories, encounter tracker, bestiary, full builder and complete character sheet are not yet active.

@@ -32,7 +32,7 @@ import {
 } from "./storage/local-library";
 import { subscribeOwlbear, type OwlbearStatus } from "./integrations/owlbear";
 
-type Page = "builder" | "homebrew" | "library";
+type Page = "dm" | "builder" | "homebrew" | "character";
 
 const abilityLabels: Record<Ability, string> = {
   str: "Strength",
@@ -266,10 +266,11 @@ function ChoiceGroupField({
 }
 
 function App() {
-  const [page, setPage] = useState<Page>("builder");
+  const [page, setPage] = useState<Page>("character");
   const [races, setRaces] = useState<RaceDefinition[]>(() => loadRaces());
   const [characters, setCharacters] = useState<SavedCharacter[]>(() => loadCharacters());
   const [selectedRaceId, setSelectedRaceId] = useState("");
+  const [activeCharacterId, setActiveCharacterId] = useState<string | null>(null);
   const [draft, setDraft] = useState<RaceDefinition>(() => createBlankRace());
   const [edition, setEdition] = useState<Edition>("2014");
   const [characterName, setCharacterName] = useState("New Adventurer");
@@ -279,12 +280,22 @@ function App() {
   const [editing, setEditing] = useState(false);
   const [raceEditorOpen, setRaceEditorOpen] = useState(false);
   const [homebrewCategory, setHomebrewCategory] = useState("Races");
-  const [owlbear, setOwlbear] = useState<OwlbearStatus>({ available: false, ready: false });
+  const [showCharacterInfo, setShowCharacterInfo] = useState(false);
+  const [owlbear, setOwlbear] = useState<OwlbearStatus>({ available: false, ready: false, role: null });
   const importInput = useRef<HTMLInputElement>(null);
+  const characterImportInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => saveRaces(races), [races]);
   useEffect(() => saveCharacters(characters), [characters]);
   useEffect(() => subscribeOwlbear(setOwlbear), []);
+  useEffect(() => {
+    if (!owlbear.ready) return;
+    setPage((current) => {
+      if (owlbear.role === "GM" && current === "character") return "dm";
+      if (owlbear.role !== "GM" && current === "dm") return "character";
+      return current;
+    });
+  }, [owlbear.ready, owlbear.role]);
 
   const selectedRace = races.find((race) => race.id === selectedRaceId) ?? null;
   const filteredRaces = useMemo(
@@ -460,18 +471,55 @@ function App() {
     setSelections((current) => ({ ...current, [key]: selected }));
   }
 
+  function startNewCharacter() {
+    setActiveCharacterId(null);
+    setCharacterName("New Adventurer");
+    setEdition("2014");
+    setSelectedRaceId("");
+    setSelections({});
+    setNotice("");
+    setPage("builder");
+  }
+
+  function openSavedCharacter(character: SavedCharacter) {
+    setActiveCharacterId(character.id);
+    setCharacterName(character.name);
+    setEdition(character.edition);
+    setSelectedRaceId(character.raceId);
+    setSelections(character.selections ?? {});
+    setNotice("");
+    setPage("builder");
+  }
+
+  function backupCharacters() {
+    downloadJson("5e-characters-backup.json", {
+      format: "5e-engineering/characters",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      characters,
+    });
+  }
+
+  function deleteCharacter(characterId: string) {
+    setCharacters((current) => current.filter((character) => character.id !== characterId));
+    if (activeCharacterId === characterId) setActiveCharacterId(null);
+    setNotice("Character removed from this browser.");
+  }
+
   function saveCharacter() {
     if (!selectedRace || choiceErrors.length) return;
     const saved: SavedCharacter = {
-      id: createId("character"),
+      id: activeCharacterId ?? createId("character"),
       name: characterName.trim() || "Unnamed Adventurer",
       edition,
       raceId: selectedRace.id,
       selections,
       createdAt: new Date().toISOString(),
     };
-    setCharacters((current) => [saved, ...current]);
+    setCharacters((current) => [saved, ...current.filter((character) => character.id !== saved.id)]);
+    setActiveCharacterId(saved.id);
     setNotice(`Saved character build: ${saved.name}.`);
+    setPage("character");
   }
 
   async function handleImport(event: ChangeEvent<HTMLInputElement>) {
@@ -499,25 +547,186 @@ function App() {
     }
   }
 
+  async function handleCharacterImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const container = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : null;
+      const rows = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(container?.characters)
+          ? container.characters
+          : [];
+      const imported: SavedCharacter[] = rows.flatMap((row, index) => {
+        if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+        const item = row as Record<string, unknown>;
+        const candidateEdition = item.edition;
+        const rawSelections = item.selections;
+        if (
+          typeof item.name !== "string" ||
+          typeof item.raceId !== "string" ||
+          (candidateEdition !== "2014" && candidateEdition !== "2024") ||
+          !rawSelections ||
+          typeof rawSelections !== "object" ||
+          Array.isArray(rawSelections)
+        ) return [];
+        return [{
+          id: typeof item.id === "string" && item.id.trim()
+            ? item.id
+            : createId(`imported-character-${index + 1}`),
+          name: item.name.trim() || "Unnamed Adventurer",
+          edition: candidateEdition,
+          raceId: item.raceId,
+          selections: rawSelections as ChoiceSelections,
+          createdAt: typeof item.createdAt === "string"
+            ? item.createdAt
+            : new Date().toISOString(),
+        }];
+      });
+      if (!imported.length) {
+        setNotice("No valid character records were found in that JSON file.");
+        return;
+      }
+      setCharacters((current) => {
+        const merged = new Map(current.map((character) => [character.id, character]));
+        imported.forEach((character) => merged.set(character.id, character));
+        return Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      });
+      setNotice(`Imported ${imported.length} character record(s). Existing records with matching IDs were updated.`);
+      setPage("character");
+    } catch {
+      setNotice("The selected file is not valid character JSON.");
+    } finally {
+      event.target.value = "";
+    }
+  }
+
   return (
     <div className="app-shell">
       <main className="main-area">
         <header className="topbar">
           <div className="app-brand">
             <span className="brand-mark">5E</span>
-            <span><strong>Homebrew</strong><small>CHARACTER SYSTEMS</small></span>
+            <span><strong>5E Engineering</strong><small>TABLETOP WORKSPACE</small></span>
           </div>
           <nav className="app-primary-nav" aria-label="Workspace">
-            <button className={page === "builder" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("builder")}>Builder</button>
+            {owlbear.role === "GM" && (
+              <button className={page === "dm" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("dm")}>DM Table</button>
+            )}
             <button className={page === "homebrew" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => { setPage("homebrew"); setHomebrewCategory("Races"); }}>Homebrew</button>
-            <button className={page === "library" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("library")}>Library</button>
+            <button className={page === "character" || page === "builder" ? "primary-nav-button active" : "primary-nav-button"} onClick={() => setPage("character")}>Character</button>
           </nav>
           <div className="topbar-actions">
-            <span className="sync-status"><i /> {owlbear.ready ? "Owlbear connected" : "Saved on this device"}</span>
-            <select aria-label="Rules edition" value={edition} onChange={(event) => setEdition(event.target.value as Edition)}>
-              <option value="2014">2014</option>
-              <option value="2024">2024</option>
-            </select>
+            <span className="sync-status"><i /> {owlbear.ready ? `${owlbear.role ?? "Owlbear"} session` : "Saved on this device"}</span>
+            {page === "dm" && (
+            <section className="page-section dm-page">
+              {owlbear.role === "GM" ? (
+                <>
+                  <div className="page-heading">
+                    <div>
+                      <div className="eyebrow">GAME MASTER WORKSPACE / OWLBEAR ROOM</div>
+                      <h1>DM Table</h1>
+                      <p>Your table overview and quick access to the tools you use to prepare and run a session.</p>
+                    </div>
+                    <div className="heading-actions">
+                      <span className="edition-chip">GM ACCESS</span>
+                    </div>
+                  </div>
+
+                  <section className="dm-welcome-panel">
+                    <div className="dm-welcome-copy">
+                      <span className="eyebrow">THE TABLE IS YOURS</span>
+                      <h2>Welcome, Game Master</h2>
+                      <p>This workspace is visible only when Owlbear identifies your room role as GM. Player accounts are sent to the Character area.</p>
+                    </div>
+                    <div className="dm-room-status">
+                      <span className="dm-status-mark">✦</span>
+                      <strong>Owlbear room</strong>
+                      <span><i /> Connected as GM</span>
+                    </div>
+                  </section>
+
+                  <div className="dm-summary-grid">
+                    <article className="dm-summary-card">
+                      <span>CHARACTERS</span>
+                      <strong>{characters.length}</strong>
+                      <small>Saved in this browser</small>
+                    </article>
+                    <article className="dm-summary-card">
+                      <span>HOMEBREW RACES</span>
+                      <strong>{races.length}</strong>
+                      <small>Local content library</small>
+                    </article>
+                    <article className="dm-summary-card">
+                      <span>RULES EDITION</span>
+                      <strong>{edition}</strong>
+                      <small>Selected builder ruleset</small>
+                    </article>
+                  </div>
+
+                  <section className="dm-tools-panel">
+                    <div className="dm-panel-heading">
+                      <div>
+                        <span className="eyebrow">TABLE TOOLS</span>
+                        <h2>Game Master tools</h2>
+                      </div>
+                      <span className="dm-panel-note">Roadmap</span>
+                    </div>
+                    <div className="dm-tool-grid">
+                      <article className="dm-tool-card">
+                        <span className="dm-tool-icon">⚔</span>
+                        <div><h3>Encounter & Initiative</h3><p>Encounter setup, initiative order and turn tracking.</p></div>
+                        <span className="dm-tool-status">Planned</span>
+                      </article>
+                      <article className="dm-tool-card">
+                        <span className="dm-tool-icon">♜</span>
+                        <div><h3>Bestiary</h3><p>Search creatures and manage monsters for your table.</p></div>
+                        <span className="dm-tool-status">Planned</span>
+                      </article>
+                      <article className="dm-tool-card">
+                        <span className="dm-tool-icon">✎</span>
+                        <div><h3>Session journal</h3><p>Keep session notes, clues and campaign reminders.</p></div>
+                        <span className="dm-tool-status">Planned</span>
+                      </article>
+                      <article className="dm-tool-card">
+                        <span className="dm-tool-icon">▤</span>
+                        <div><h3>Table content</h3><p>Prepare custom rules and material for your players.</p></div>
+                        <span className="dm-tool-status dm-tool-ready">Open Homebrew</span>
+                        <button className="dm-tool-open" onClick={() => setPage("homebrew")}>Open</button>
+                      </article>
+                    </div>
+                  </section>
+
+                  <div className="dm-quick-actions">
+                    <button className="button button-secondary" onClick={() => setPage("character")}>View characters</button>
+                    <button className="button button-brown" onClick={() => { setPage("homebrew"); setHomebrewCategory("Races"); }}>Create homebrew content</button>
+                  </div>
+                </>
+              ) : (
+                <div className="dm-locked-panel">
+                  <span className="dm-lock-icon">♙</span>
+                  <h2>GM access required</h2>
+                  <p>
+                    DM Table can only be opened inside an Owlbear Rodeo room by a Game Master.
+                    {owlbear.available && owlbear.ready
+                      ? " Your current room role is Player."
+                      : " Open this extension from an Owlbear room to verify your role."}
+                  </p>
+                  <button className="button button-secondary" onClick={() => setPage("character")}>Go to Character</button>
+                </div>
+              )}
+            </section>
+          )}
+
+          {page === "builder" && (
+              <select aria-label="Rules edition" value={edition} onChange={(event) => setEdition(event.target.value as Edition)}>
+                <option value="2014">2014</option>
+                <option value="2024">2024</option>
+              </select>
+            )}
           </div>
         </header>
 
@@ -539,6 +748,7 @@ function App() {
                 </div>
                 <div className="heading-actions">
                   <span className="edition-chip">RULESET {edition}</span>
+                  <button className="button button-secondary" onClick={() => setPage("character")}>← Back to characters</button>
                   <button className="button button-secondary" onClick={() => importInput.current?.click()}>Import race data</button>
                 </div>
               </div>
@@ -982,68 +1192,78 @@ function App() {
             </section>
           )}
 
-          {page === "library" && (
-            <section className="page-section">
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">CONTENT WORKSHOP / LOCAL STORAGE</div>
-                  <h1>Content Library</h1>
-                  <p>Manage race definitions imported from JSON or authored in the homebrew maker.</p>
-                </div>
-                <div className="heading-actions">
-                  <button className="button button-secondary" onClick={() => importInput.current?.click()}>Import JSON</button>
-                  <button className="button button-secondary" disabled={!races.length} onClick={() => downloadJson("5e-race-library.json", races)}>Export library ↓</button>
-                  <button className="button button-primary" onClick={startNewRace}>＋ New race</button>
+          {page === "character" && (
+            <section className="page-section character-page">
+              <div className="character-page-heading">
+                <h1>Your characters</h1>
+                <div className="character-toolbar">
+                  <button className="button button-secondary" onClick={() => characterImportInput.current?.click()}>Import</button>
+                  <button className="button button-secondary" onClick={backupCharacters} disabled={!characters.length}>Back up all</button>
+                  <button className="button button-brown" onClick={startNewCharacter}>+ New character</button>
+                  <button className="button button-outline" onClick={() => setNotice("Account sign-in and cloud sync are not available yet. Use Back up all to move characters between devices.")}>Sign in</button>
                 </div>
               </div>
-              <div className="library-summary">
-                <div className="summary-card"><span>RACE RECORDS</span><strong>{races.length}</strong><small>Saved in this browser</small></div>
-                <div className="summary-card"><span>CHARACTER BUILDS</span><strong>{characters.length}</strong><small>Local character drafts</small></div>
-                <div className="summary-card"><span>DATA FORMAT</span><strong>JSON</strong><small>Import / export portable</small></div>
-              </div>
-              <section className="panel library-panel">
-                <div className="panel-heading">
-                  <div><span className="eyebrow">RACE COLLECTION</span><h2>All race records</h2></div>
-                  <input className="search-input library-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter by name..." />
-                </div>
-                {filteredRaces.length ? (
-                  <div className="library-table">
-                    <div className="library-table-head"><span>NAME</span><span>SOURCE</span><span>TRAITS</span><span>SIZE / SPEED</span><span>ACTIONS</span></div>
-                    {filteredRaces.map((race) => (
-                      <div className="library-row" key={race.id}>
-                        <div className="library-name"><span className="race-initial">{race.name.slice(0, 1).toUpperCase()}</span><strong>{race.name}</strong></div>
-                        <span className="library-source">{race.source || "—"}</span>
-                        <span>{race.traits.length}</span>
-                        <span>{race.size} · {race.speed} ft.</span>
-                        <div className="library-actions">
-                          <button className="text-button" onClick={() => { setSelectedRaceId(race.id); setPage("builder"); }}>Build</button>
-                          <button className="text-button" onClick={() => editRace(race)}>Edit</button>
-                          <button className="text-button danger-text" onClick={() => {
-                            setRaces((current) => current.filter((item) => item.id !== race.id));
-                            if (selectedRaceId === race.id) setSelectedRaceId("");
-                          }}>Delete</button>
+
+              {characters.length ? (
+                <div className="character-grid">
+                  {characters.map((character) => {
+                    const race = races.find((item) => item.id === character.raceId);
+                    const savedDate = new Date(character.createdAt);
+                    return (
+                      <article className="character-card" key={character.id}>
+                        <div className="character-card-emblem">{character.name.slice(0, 1).toUpperCase()}</div>
+                        <div className="character-card-copy">
+                          <h2>{character.name}</h2>
+                          <p>{race?.name ?? "Race data unavailable"} · {character.edition} rules</p>
+                          <small>Saved {Number.isNaN(savedDate.getTime()) ? "recently" : savedDate.toLocaleDateString()}</small>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="empty-state library-empty">
-                    <div className="empty-icon">▤</div>
-                    <h2>Your library is empty</h2>
-                    <p>Extract FULL.zip and import <code>play5e.net/data/races.json</code> to load its race records into this browser.</p>
-                    <div className="empty-actions">
-                      <button className="button button-primary" onClick={() => importInput.current?.click()}>Choose JSON file</button>
-                      <button className="button button-secondary" onClick={startNewRace}>Create from scratch</button>
-                    </div>
-                  </div>
-                )}
-              </section>
-              <div className="storage-note"><span>ⓘ</span><p>Library data is stored in this browser, not in GitHub. Export a backup before clearing browser data or switching devices.</p></div>
+                        <div className="character-card-actions">
+                          <button className="button button-brown small" onClick={() => openSavedCharacter(character)}>Continue</button>
+                          <button className="text-button" onClick={() => downloadJson(`5e-character-${slugify(character.name) || "character"}.json`, character)}>Export</button>
+                          <button className="text-button danger-text" onClick={() => deleteCharacter(character.id)}>Delete</button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <section className="character-empty-panel">
+                  <svg className="character-compass" viewBox="0 0 100 100" role="img" aria-label="Compass rose">
+                    <circle cx="50" cy="50" r="37" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.5 3" />
+                    <circle cx="50" cy="50" r="25" fill="none" stroke="currentColor" strokeWidth="1.1" />
+                    <path d="M50 4 56 44 96 50 56 56 50 96 44 56 4 50 44 44Z" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                    <path d="M50 18 54 50 50 82 46 50Z M18 50 50 46 82 50 50 54Z" fill="currentColor" opacity=".25" />
+                    <path d="M50 4 50 96 M4 50 96 50 M22 22 78 78 M78 22 22 78" stroke="currentColor" strokeWidth=".8" />
+                    <circle cx="50" cy="50" r="4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                  </svg>
+                  <h2>No characters yet</h2>
+                  <button className="button button-brown" onClick={startNewCharacter}>Build a character</button>
+                </section>
+              )}
+
+              <div className="character-info-link-wrap">
+                <button className="character-info-link" onClick={() => setShowCharacterInfo((value) => !value)}>
+                  {showCharacterInfo ? "Hide builder information" : "What this builder does"}
+                </button>
+              </div>
+              {showCharacterInfo && (
+                <div className="character-info-panel">
+                  <strong>Character creation workspace</strong>
+                  <p>
+                    This version saves character names, rules edition, selected race and race-choice selections.
+                    The builder is still being expanded; class progression, equipment, spells and the complete character sheet are not active yet.
+                  </p>
+                  <p>Characters and backups are stored in this browser. Sign-in and cloud sync are not active.</p>
+                </div>
+              )}
             </section>
           )}
+
+
         </div>
       </main>
       <input ref={importInput} className="visually-hidden" type="file" accept=".json,application/json" onChange={handleImport} />
+      <input ref={characterImportInput} className="visually-hidden" type="file" accept=".json,application/json" onChange={handleCharacterImport} />
     </div>
   );
 }

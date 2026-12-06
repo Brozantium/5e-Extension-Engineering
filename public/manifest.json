@@ -1,8 +1,8 @@
 {
   "name": "5E Engineering",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "manifest_version": 1,
-  "description": "D&D 5e character builder and homebrew rules workbench.",
+  "description": "GM table, D&D 5e character workspace and homebrew content tools for Owlbear Rodeo.",
   "author": "Brozantium",
   "action": {
     "title": "5E Engineering",
