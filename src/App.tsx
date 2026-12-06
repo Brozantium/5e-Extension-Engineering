@@ -267,6 +267,8 @@ function ChoiceGroupField({
 
 function App() {
   const [page, setPage] = useState<Page>("character");
+  const [builderStep, setBuilderStep] = useState<"rules" | "race">("rules");
+  const [rulesChoice, setRulesChoice] = useState<Edition | null>(null);
   const [races, setRaces] = useState<RaceDefinition[]>(() => loadRaces());
   const [characters, setCharacters] = useState<SavedCharacter[]>(() => loadCharacters());
   const [selectedRaceId, setSelectedRaceId] = useState("");
@@ -475,6 +477,8 @@ function App() {
     setActiveCharacterId(null);
     setCharacterName("New Adventurer");
     setEdition("2014");
+    setRulesChoice(null);
+    setBuilderStep("rules");
     setSelectedRaceId("");
     setSelections({});
     setNotice("");
@@ -485,6 +489,8 @@ function App() {
     setActiveCharacterId(character.id);
     setCharacterName(character.name);
     setEdition(character.edition);
+    setRulesChoice(character.edition);
+    setBuilderStep("race");
     setSelectedRaceId(character.raceId);
     setSelections(character.selections ?? {});
     setNotice("");
@@ -623,7 +629,21 @@ function App() {
           </nav>
           <div className="topbar-actions">
             <span className="sync-status"><i /> {owlbear.ready ? `${owlbear.role ?? "Owlbear"} session` : "Saved on this device"}</span>
-            {page === "dm" && (
+            {page === "builder" && builderStep === "race" && (
+              <span className="edition-chip">RULESET {edition}</span>
+            )}
+          </div>
+        </header>
+
+        <div className="page-content">
+          {notice && (
+            <div className="notice" role="status">
+              <span>{notice}</span>
+              <button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button>
+            </div>
+          )}
+
+          {page === "dm" && (
             <section className="page-section dm-page">
               {owlbear.role === "GM" ? (
                 <>
@@ -724,24 +744,72 @@ function App() {
           )}
 
           {page === "builder" && (
-              <select aria-label="Rules edition" value={edition} onChange={(event) => setEdition(event.target.value as Edition)}>
-                <option value="2014">2014</option>
-                <option value="2024">2024</option>
-              </select>
-            )}
-          </div>
-        </header>
+            <section className="page-section builder-wizard">
+              {builderStep === "rules" ? (
+                <div className="rules-step">
+                  <div className="rules-step-marker"><span>1</span> Rules</div>
+                  <section className="rules-intro-panel">
+                    <h1>Which rules are you playing?</h1>
+                    <p>
+                      Pick the edition your table uses. The builder, the sheet and item prices all follow it.
+                      You can change it until you finish building; after that it’s fixed.
+                    </p>
+                  </section>
 
-        <div className="page-content">
-          {notice && (
-            <div className="notice" role="status">
-              <span>{notice}</span>
-              <button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button>
-            </div>
-          )}
+                  <div className="rules-edition-grid" role="group" aria-label="Choose rules edition">
+                    <button
+                      type="button"
+                      className={rulesChoice === "2024" ? "rules-edition-card selected" : "rules-edition-card"}
+                      aria-pressed={rulesChoice === "2024"}
+                      onClick={() => { setRulesChoice("2024"); setEdition("2024"); }}
+                    >
+                      <span className="rules-edition-title">5.5e — 2024 rules</span>
+                      <span className="rules-edition-description">
+                        The 2024 Player’s Handbook and the books built on it. Your background sets your
+                        ability score increases and gives you an Origin feat, every class picks its subclass
+                        at 3rd level, and martial characters get Weapon Mastery.
+                      </span>
+                      <span className="rules-edition-selected">{rulesChoice === "2024" ? "✓ Selected" : "Select 2024 rules"}</span>
+                    </button>
 
-          {page === "builder" && (
-            <section className="page-section">
+                    <button
+                      type="button"
+                      className={rulesChoice === "2014" ? "rules-edition-card selected" : "rules-edition-card"}
+                      aria-pressed={rulesChoice === "2014"}
+                      onClick={() => { setRulesChoice("2014"); setEdition("2014"); }}
+                    >
+                      <span className="rules-edition-title">5e — 2014 rules</span>
+                      <span className="rules-edition-description">
+                        The original fifth edition: the 2014 Player’s Handbook plus Xanathar’s, Tasha’s,
+                        Monsters of the Multiverse and the setting books. Your race sets your ability
+                        score increases.
+                      </span>
+                      <span className="rules-edition-selected">{rulesChoice === "2014" ? "✓ Selected" : "Select 2014 rules"}</span>
+                    </button>
+                  </div>
+
+                  <div className="rules-step-footer">
+                    <button className="button button-outline" onClick={() => setPage("character")}>← Back</button>
+                    <span className="rules-step-hint">
+                      {rulesChoice ? (rulesChoice === "2024" ? "5.5e — 2024" : "5e — 2014") + " selected" : "Finish this step to continue"}
+                    </span>
+                    <button
+                      className="button button-brown"
+                      disabled={!rulesChoice}
+                      onClick={() => { if (rulesChoice) { setEdition(rulesChoice); setBuilderStep("race"); } }}
+                    >
+                      Next →
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+              <div className="builder-progress">
+                <button className="builder-progress-step completed" onClick={() => setBuilderStep("rules")}><span>1</span> Rules</button>
+                <span className="builder-progress-line" />
+                <span className="builder-progress-step current"><span>2</span> Ancestry</span>
+                <span className="builder-progress-note">More creation steps will be added to this flow.</span>
+              </div>
               <div className="page-heading">
                 <div>
                   <div className="eyebrow">PLAYER WORKSPACE / CHARACTER CREATION</div>
@@ -750,7 +818,7 @@ function App() {
                 </div>
                 <div className="heading-actions">
                   <span className="edition-chip">RULESET {edition}</span>
-                  <button className="button button-secondary" onClick={() => setPage("character")}>← Back to characters</button>
+                  <button className="button button-secondary" onClick={() => setBuilderStep("rules")}>← Rules</button>
                   <button className="button button-secondary" onClick={() => importInput.current?.click()}>Import race data</button>
                 </div>
               </div>
@@ -1190,6 +1258,8 @@ function App() {
                     </footer>
                   </section>
                 </div>
+              )}
+                </>
               )}
             </section>
           )}

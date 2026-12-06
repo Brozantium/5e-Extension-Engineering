@@ -7,6 +7,7 @@ A D&D 5e character-building and homebrew content workbench designed for browser 
 ## What is included
 
 - Character collection page based on the supplied `charactertab.png` mockup, with character import and backup.
+- Character Builder begins with a rules-edition step based on `charactermaker1.png`; the active ancestry selection follows as the second step.
 - DM Table dashboard shown only when the Owlbear SDK reports the current room role as `GM`.
 - Character Builder race step with 2014 / 2024 edition selector.
 - Race JSON import and export.

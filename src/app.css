@@ -643,3 +643,80 @@ input, select, textarea { color: var(--ink); }
   .dm-tool-card { grid-template-columns: 1.45rem minmax(0, 1fr); }
   .dm-tool-icon { inline-size: 1.4rem; block-size: 1.4rem; }
 }
+
+
+/* Step 1: choose the rules edition before character creation */
+.builder-wizard { min-inline-size: 0; }
+.rules-step { inline-size: 100%; }
+.rules-step-marker {
+  display: inline-flex; align-items: center; gap: .35rem; margin-block-end: .65rem;
+  padding: .28rem .7rem; border: .06rem solid #a98242; border-radius: 2rem;
+  color: #77521f; background: rgba(248, 238, 215, .92); font: .64rem var(--mono);
+}
+.rules-step-marker span, .builder-progress-step > span {
+  display: inline-grid; place-items: center; inline-size: 1.15rem; block-size: 1.15rem;
+  border-radius: 50%; color: #fff7e8; background: #926b2e; font: .58rem var(--mono);
+}
+.rules-intro-panel {
+  padding: .8rem .9rem; border: .07rem solid #c2a777; outline: .16rem solid rgba(250, 244, 230, .62);
+  background: rgba(250, 243, 226, .94); box-shadow: 0 .2rem .65rem rgba(81, 58, 26, .07);
+}
+.rules-intro-panel h1 { margin: 0 0 .22rem; color: #49351e; font: 700 1.12rem var(--serif); }
+.rules-intro-panel p { margin: 0; color: #806b4d; font-size: .66rem; line-height: 1.48; }
+.rules-edition-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin-block-start: .8rem; }
+.rules-edition-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; min-inline-size: 0; min-block-size: 8.3rem;
+  padding: .8rem; border: .07rem solid #b99866; border-radius: .08rem; color: #49351e;
+  background: rgba(250, 243, 226, .94); text-align: start; box-shadow: 0 .12rem .45rem rgba(81, 58, 26, .05);
+  transition: border-color .12s ease, background .12s ease, box-shadow .12s ease;
+}
+.rules-edition-card:hover { border-color: #8e672d; background: #fff8e9; }
+.rules-edition-card.selected {
+  border-color: #80571f; background: #f8edcf;
+  box-shadow: inset 0 0 0 .1rem rgba(139, 98, 39, .2), 0 .16rem .55rem rgba(81, 58, 26, .1);
+}
+.rules-edition-title { color: #49351e; font: 700 .95rem var(--serif); }
+.rules-edition-description { color: #705b3c; font-size: .65rem; line-height: 1.48; }
+.rules-edition-selected { margin-block-start: auto; color: #8a6229; font: .54rem var(--mono); }
+.rules-edition-card.selected .rules-edition-selected { color: #526d42; font-weight: 700; }
+.rules-step-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-block-start: .8rem;
+  padding-block-start: .65rem; border-top: .06rem solid rgba(144, 111, 60, .35);
+}
+.rules-step-hint { margin-inline-start: auto; color: #876b43; font-size: .58rem; text-align: end; }
+.rules-step-footer .button { min-inline-size: 4.5rem; }
+.builder-progress {
+  display: flex; align-items: center; gap: .38rem; margin-block-end: .7rem; padding: .35rem .45rem;
+  border: .06rem solid #d3bf96; background: rgba(250, 243, 226, .7);
+}
+.builder-progress-step {
+  display: inline-flex; align-items: center; gap: .3rem; border: 0; padding: .15rem .25rem;
+  color: #6e5735; background: transparent; font-size: .6rem; white-space: nowrap;
+}
+.builder-progress-step.completed { color: #587044; cursor: pointer; }
+.builder-progress-step.completed > span { background: #5d7547; }
+.builder-progress-step.current { color: #704c1e; font-weight: 700; }
+.builder-progress-step.current > span { background: #926b2e; }
+.builder-progress-line { flex: 1 1 auto; min-inline-size: .5rem; border-block-start: .06rem solid #ccb68d; }
+.builder-progress-note { color: #927d5c; font-size: .52rem; text-align: end; }
+@media (max-width: 42rem) {
+  .rules-intro-panel { padding: .65rem; }
+  .rules-intro-panel h1 { font-size: 1rem; }
+  .rules-intro-panel p { font-size: .6rem; }
+  .rules-edition-grid { gap: .4rem; }
+  .rules-edition-card { min-block-size: 9rem; padding: .55rem; gap: .4rem; }
+  .rules-edition-title { font-size: .8rem; }
+  .rules-edition-description { font-size: .57rem; }
+  .rules-edition-selected { font-size: .48rem; }
+  .rules-step-footer { gap: .35rem; }
+  .rules-step-hint { font-size: .53rem; }
+  .builder-progress { flex-wrap: wrap; }
+  .builder-progress-note { inline-size: 100%; text-align: start; padding-inline-start: .2rem; }
+}
+@media (max-width: 23rem) {
+  .rules-edition-grid { grid-template-columns: 1fr; }
+  .rules-edition-card { min-block-size: auto; }
+  .rules-edition-selected { margin-block-start: .1rem; }
+  .rules-step-footer { flex-wrap: wrap; }
+  .rules-step-hint { order: 3; inline-size: 100%; }
+}
