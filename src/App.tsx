@@ -559,7 +559,9 @@ function App() {
         ? parsed
         : Array.isArray(container?.characters)
           ? container.characters
-          : [];
+          : container && typeof container.name === "string"
+            ? [container]
+            : [];
       const imported: SavedCharacter[] = rows.flatMap((row, index) => {
         if (!row || typeof row !== "object" || Array.isArray(row)) return [];
         const item = row as Record<string, unknown>;
